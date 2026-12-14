@@ -1,0 +1,816 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import {
+  Lock,
+  LogOut,
+  Settings,
+  CheckSquare,
+  Send,
+  Wallet,
+  Users,
+  Trash2,
+  Plus,
+  Copy,
+  Check,
+  RefreshCw
+} from 'lucide-react';
+import {
+  APP_CONFIG,
+  AppSettings,
+  DEFAULT_APP_SETTINGS,
+  RequiredChannelItem,
+  SupabaseTaskItem,
+  WithdrawalEntry,
+  LeaderboardUserRow,
+  formatPoints
+} from '../config/appConfig';
+import {
+  AdminSession,
+  adminSignIn,
+  fetchAppSettings,
+  adminUpdateSettings,
+  adminFetchAllChannels,
+  adminCreateChannel,
+  adminToggleChannel,
+  adminDeleteChannel,
+  adminFetchAllTasks,
+  adminCreateTask,
+  adminToggleTask,
+  adminDeleteTask,
+  adminFetchAllWithdrawals,
+  adminUpdateWithdrawalStatus,
+  adminFetchAllUsers
+} from '../services/supabaseApi';
+import { FrogMinerCoin, UserAvatar } from '../components/FrogMinerCoin';
+
+const ADMIN_SESSION_KEY = 'pepe_admin_auth_session';
+
+export const AdminPanel: React.FC = () => {
+  const [session, setSession] = useState<AdminSession | null>(() => {
+    try {
+      const raw = window.sessionStorage.getItem(ADMIN_SESSION_KEY);
+      return raw ? (JSON.parse(raw) as AdminSession) : null;
+    } catch {
+      return null;
+    }
+  });
+
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [loginError, setLoginError] = useState('');
+  const [loggingIn, setLoggingIn] = useState(false);
+
+  const [activeTab, setActiveTab] = useState<
+    'settings' | 'channels' | 'tasks' | 'withdrawals' | 'users'
+  >('settings');
+  const [toast, setToast] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+
+  // Data States
+  const [settings, setSettings] = useState<AppSettings>(DEFAULT_APP_SETTINGS);
+  const [channels, setChannels] = useState<RequiredChannelItem[]>([]);
+  const [tasks, setTasks] = useState<SupabaseTaskItem[]>([]);
+  const [withdrawals, setWithdrawals] = useState<WithdrawalEntry[]>([]);
+  const [users, setUsers] = useState<LeaderboardUserRow[]>([]);
+  const [userSearch, setUserSearch] = useState('');
+
+  // Forms
+  const [newChannel, setNewChannel] = useState({ title: '', chat_id: '', url: '' });
+  const [newTask, setNewTask] = useState({
+    title: '',
+    reward: '250',
+    task_type: 'social_follow',
+    url: '',
+    target_count: '10'
+  });
+  const [txHashes, setTxHashes] = useState<Record<string, string>>({});
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+
+  const showToast = (msg: string) => {
+    setToast(msg);
+    window.setTimeout(() => setToast(null), 2600);
+  };
+
+  const loadAllAdminData = useCallback(async (token: string) => {
+    setLoading(true);
+    const [s, chs, tsk, wd, usr] = await Promise.all([
+      fetchAppSettings(),
+      adminFetchAllChannels(token),
+      adminFetchAllTasks(token),
+      adminFetchAllWithdrawals(token),
+      adminFetchAllUsers(token)
+    ]);
+    setSettings(s);
+    setChannels(chs);
+    setTasks(tsk);
+    setWithdrawals(wd);
+    setUsers(usr);
+    setLoading(false);
+  }, []);
+
+  useEffect(() => {
+    if (session?.access_token) {
+      void loadAllAdminData(session.access_token);
+    }
+  }, [session, loadAllAdminData]);
+
+  const handleLogin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLoggingIn(true);
+    setLoginError('');
+    const res = await adminSignIn(email, password);
+    setLoggingIn(false);
+    if (!res.session) {
+      setLoginError(res.error || 'Login failed');
+      return;
+    }
+    window.sessionStorage.setItem(ADMIN_SESSION_KEY, JSON.stringify(res.session));
+    setSession(res.session);
+  };
+
+  const handleLogout = () => {
+    window.sessionStorage.removeItem(ADMIN_SESSION_KEY);
+    setSession(null);
+  };
+
+  if (!session) {
+    return (
+      <div className="min-h-[100dvh] w-full bg-[#120D07] text-[#FFF4D9] flex items-center justify-center p-4">
+        <form
+          onSubmit={handleLogin}
+          className="w-full max-w-[390px] rounded-[26px] bg-[#281C10] border border-[#59401D] p-6 space-y-4 shadow-2xl"
+        >
+          <div className="flex flex-col items-center text-center">
+            <FrogMinerCoin size={78} animated />
+            <h1 className="mt-3 text-xl font-black text-[#FFDF18]">
+              {APP_CONFIG.appName} Admin
+            </h1>
+            <p className="text-xs text-[#D5C4A4] mt-1">Sign in with your Gmail & Password</p>
+          </div>
+
+          <div className="space-y-3">
+            <div>
+              <label className="text-xs font-bold text-[#D5C4A4] block mb-1">Admin Gmail</label>
+              <input
+                type="email"
+                required
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="admin@gmail.com"
+                className="w-full min-h-[46px] rounded-xl bg-[#1A120A] border border-[#59401D] px-3 text-sm text-[#FFF4D9] focus:outline-none focus:border-[#FFDF18]"
+              />
+            </div>
+
+            <div>
+              <label className="text-xs font-bold text-[#D5C4A4] block mb-1">Password</label>
+              <input
+                type="password"
+                required
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="••••••••"
+                className="w-full min-h-[46px] rounded-xl bg-[#1A120A] border border-[#59401D] px-3 text-sm text-[#FFF4D9] focus:outline-none focus:border-[#FFDF18]"
+              />
+            </div>
+          </div>
+
+          {loginError && (
+            <div className="rounded-xl bg-red-950/60 border border-red-500/40 p-2.5 text-xs text-red-200">
+              {loginError}
+            </div>
+          )}
+
+          <button
+            type="submit"
+            disabled={loggingIn}
+            className="w-full min-h-[48px] rounded-2xl bg-[#FFDF18] text-[#1A1208] font-black text-sm flex items-center justify-center gap-2 disabled:opacity-60"
+          >
+            <Lock className="w-4 h-4" />
+            {loggingIn ? 'Signing In...' : 'Login to Admin Panel'}
+          </button>
+        </form>
+      </div>
+    );
+  }
+
+  const totalBalance = users.reduce((sum, u) => sum + Number(u.balance || 0), 0);
+  const pendingWithdrawalsCount = withdrawals.filter((w) => w.status === 'Pending').length;
+
+  const handleSaveSettings = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const ok = await adminUpdateSettings(session.access_token, settings);
+    showToast(ok ? 'Settings updated live!' : 'Session expired — please re-login');
+  };
+
+  const handleAddChannel = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newChannel.title || !newChannel.chat_id || !newChannel.url) return;
+    const ok = await adminCreateChannel(session.access_token, {
+      title: newChannel.title.trim(),
+      chat_id: newChannel.chat_id.trim(),
+      url: newChannel.url.trim(),
+      is_active: true
+    });
+    if (ok) {
+      setNewChannel({ title: '', chat_id: '', url: '' });
+      showToast('Required channel added!');
+      void loadAllAdminData(session.access_token);
+    }
+  };
+
+  const handleAddTask = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newTask.title) return;
+    const isMilestone =
+      newTask.task_type === 'ads_milestone' || newTask.task_type === 'mining_milestone';
+    const ok = await adminCreateTask(session.access_token, {
+      title: newTask.title.trim(),
+      reward: Number(newTask.reward) || 100,
+      task_type: newTask.task_type,
+      url: isMilestone ? null : newTask.url.trim() || null,
+      target_count: isMilestone ? Number(newTask.target_count) || 10 : null,
+      is_active: true
+    });
+    if (ok) {
+      setNewTask({ title: '', reward: '250', task_type: 'social_follow', url: '', target_count: '10' });
+      showToast('Task published to Mini App!');
+      void loadAllAdminData(session.access_token);
+    }
+  };
+
+  const handleWithdrawalAction = async (id: string, status: 'Paid' | 'Rejected') => {
+    const ok = await adminUpdateWithdrawalStatus(session.access_token, id, status, txHashes[id]);
+    if (ok) {
+      showToast(`Withdrawal marked ${status}!`);
+      void loadAllAdminData(session.access_token);
+    }
+  };
+
+  const filteredUsers = users.filter(
+    (u) =>
+      (u.username || '').toLowerCase().includes(userSearch.toLowerCase()) ||
+      u.telegram_id.includes(userSearch)
+  );
+
+  return (
+    <div className="min-h-[100dvh] w-full bg-[#120D07] text-[#FFF4D9] p-4 pb-16">
+      <div className="max-w-4xl mx-auto space-y-5">
+        {/* Header */}
+        <header className="rounded-2xl bg-[#281C10] border border-[#59401D] p-4 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <FrogMinerCoin size={42} />
+            <div>
+              <h1 className="text-lg font-black text-[#FFDF18]">{APP_CONFIG.appName} Admin</h1>
+              <p className="text-xs text-[#D5C4A4]">{session.email}</p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => void loadAllAdminData(session.access_token)}
+              className="px-3 py-2 rounded-xl bg-[#1A120A] border border-[#59401D] text-xs font-bold flex items-center gap-1.5"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+              Refresh
+            </button>
+            <button
+              type="button"
+              onClick={handleLogout}
+              className="px-3 py-2 rounded-xl bg-red-950/50 border border-red-500/40 text-xs font-bold text-red-200 flex items-center gap-1.5"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              Logout
+            </button>
+          </div>
+        </header>
+
+        {toast && (
+          <div className="fixed top-4 right-4 z-50 px-4 py-2.5 rounded-xl bg-[#FFDF18] text-[#1A1208] text-xs font-black shadow-xl">
+            {toast}
+          </div>
+        )}
+
+        {/* Quick Stats */}
+        <section className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+          <div className="rounded-2xl bg-[#281C10] border border-[#59401D] p-3.5">
+            <div className="text-[11px] text-[#D5C4A4]">Total Miners</div>
+            <div className="text-xl font-black text-[#FFF4D9] mt-0.5">{users.length}</div>
+          </div>
+          <div className="rounded-2xl bg-[#281C10] border border-[#59401D] p-3.5">
+            <div className="text-[11px] text-[#D5C4A4]">Total {APP_CONFIG.pointLabel}</div>
+            <div className="text-xl font-black text-[#FFDF18] mt-0.5">
+              {formatPoints(totalBalance)}
+            </div>
+          </div>
+          <div className="rounded-2xl bg-[#281C10] border border-[#59401D] p-3.5">
+            <div className="text-[11px] text-[#D5C4A4]">Pending Payouts</div>
+            <div className="text-xl font-black text-amber-300 mt-0.5">
+              {pendingWithdrawalsCount}
+            </div>
+          </div>
+          <div className="rounded-2xl bg-[#281C10] border border-[#59401D] p-3.5">
+            <div className="text-[11px] text-[#D5C4A4]">Active Channels</div>
+            <div className="text-xl font-black text-emerald-300 mt-0.5">
+              {channels.filter((c) => c.is_active).length}
+            </div>
+          </div>
+        </section>
+
+        {/* Navigation Tabs */}
+        <div className="flex flex-wrap gap-2">
+          {[
+            { id: 'settings', label: 'App & Ads Settings', icon: Settings },
+            { id: 'channels', label: 'Join Channels', icon: Send },
+            { id: 'tasks', label: 'Tasks', icon: CheckSquare },
+            { id: 'withdrawals', label: 'Withdrawals', icon: Wallet },
+            { id: 'users', label: 'Users', icon: Users }
+          ].map((tab) => {
+            const Icon = tab.icon;
+            const active = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setActiveTab(tab.id as typeof activeTab)}
+                className={`px-4 py-2.5 rounded-xl text-xs font-black flex items-center gap-1.5 border ${
+                  active
+                    ? 'bg-[#FFDF18] text-[#1A1208] border-[#FFDF18]'
+                    : 'bg-[#281C10] text-[#D5C4A4] border-[#59401D]'
+                }`}
+              >
+                <Icon className="w-4 h-4" />
+                {tab.label}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* TAB 1: SETTINGS (Mining, Ad 1, Ad 2 Direct Link, Minimum Payout) */}
+        {activeTab === 'settings' && (
+          <form
+            onSubmit={handleSaveSettings}
+            className="rounded-2xl bg-[#281C10] border border-[#59401D] p-5 space-y-4"
+          >
+            <h2 className="text-base font-black text-[#FFF4D9]">
+              Mining, Monetag Direct Link & Payout Controls
+            </h2>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
+              <label className="space-y-1">
+                <span className="font-bold text-[#D5C4A4]">Mining Reward ({APP_CONFIG.pointLabel})</span>
+                <input
+                  type="number"
+                  value={settings.mining_session_reward}
+                  onChange={(e) =>
+                    setSettings({ ...settings, mining_session_reward: Number(e.target.value) })
+                  }
+                  className="w-full min-h-[42px] rounded-xl bg-[#1A120A] border border-[#59401D] px-3 text-sm font-bold text-[#FFF4D9]"
+                />
+              </label>
+
+              <label className="space-y-1">
+                <span className="font-bold text-[#D5C4A4]">Mining Duration (Hours)</span>
+                <input
+                  type="number"
+                  value={settings.mining_session_hours}
+                  onChange={(e) =>
+                    setSettings({ ...settings, mining_session_hours: Number(e.target.value) })
+                  }
+                  className="w-full min-h-[42px] rounded-xl bg-[#1A120A] border border-[#59401D] px-3 text-sm font-bold text-[#FFF4D9]"
+                />
+              </label>
+
+              <label className="space-y-1">
+                <span className="font-bold text-[#D5C4A4]">Watch Ad 1 Reward (Monetag SDK)</span>
+                <input
+                  type="number"
+                  value={settings.ad_reward_amount}
+                  onChange={(e) =>
+                    setSettings({ ...settings, ad_reward_amount: Number(e.target.value) })
+                  }
+                  className="w-full min-h-[42px] rounded-xl bg-[#1A120A] border border-[#59401D] px-3 text-sm font-bold text-[#FFF4D9]"
+                />
+              </label>
+
+              <label className="space-y-1">
+                <span className="font-bold text-[#D5C4A4]">Watch Ad 1 Daily Limit</span>
+                <input
+                  type="number"
+                  value={settings.daily_ad_cap}
+                  onChange={(e) =>
+                    setSettings({ ...settings, daily_ad_cap: Number(e.target.value) })
+                  }
+                  className="w-full min-h-[42px] rounded-xl bg-[#1A120A] border border-[#59401D] px-3 text-sm font-bold text-[#FFF4D9]"
+                />
+              </label>
+
+              <label className="space-y-1 sm:col-span-2">
+                <span className="font-bold text-[#FFDF18]">
+                  Watch Ad 2 — Monetag Direct Link URL
+                </span>
+                <input
+                  type="url"
+                  value={settings.direct_link_url}
+                  onChange={(e) => setSettings({ ...settings, direct_link_url: e.target.value })}
+                  placeholder="https://..."
+                  className="w-full min-h-[42px] rounded-xl bg-[#1A120A] border border-[#59401D] px-3 text-sm text-[#FFF4D9]"
+                />
+              </label>
+
+              <label className="space-y-1">
+                <span className="font-bold text-[#D5C4A4]">Watch Ad 2 Direct Link Reward</span>
+                <input
+                  type="number"
+                  value={settings.direct_link_reward}
+                  onChange={(e) =>
+                    setSettings({ ...settings, direct_link_reward: Number(e.target.value) })
+                  }
+                  className="w-full min-h-[42px] rounded-xl bg-[#1A120A] border border-[#59401D] px-3 text-sm font-bold text-[#FFF4D9]"
+                />
+              </label>
+
+              <label className="space-y-1">
+                <span className="font-bold text-[#D5C4A4]">Watch Ad 2 Daily Visit Limit</span>
+                <input
+                  type="number"
+                  value={settings.daily_direct_link_cap}
+                  onChange={(e) =>
+                    setSettings({ ...settings, daily_direct_link_cap: Number(e.target.value) })
+                  }
+                  className="w-full min-h-[42px] rounded-xl bg-[#1A120A] border border-[#59401D] px-3 text-sm font-bold text-[#FFF4D9]"
+                />
+              </label>
+
+              <label className="space-y-1">
+                <span className="font-bold text-[#D5C4A4]">Minimum Payout ({APP_CONFIG.pointLabel})</span>
+                <input
+                  type="number"
+                  value={settings.min_withdrawal_amount}
+                  onChange={(e) =>
+                    setSettings({ ...settings, min_withdrawal_amount: Number(e.target.value) })
+                  }
+                  className="w-full min-h-[42px] rounded-xl bg-[#1A120A] border border-[#59401D] px-3 text-sm font-bold text-[#FFF4D9]"
+                />
+              </label>
+
+              <label className="space-y-1">
+                <span className="font-bold text-[#D5C4A4]">Required Ads for Payout</span>
+                <input
+                  type="number"
+                  value={settings.required_lifetime_ads_for_withdrawal}
+                  onChange={(e) =>
+                    setSettings({
+                      ...settings,
+                      required_lifetime_ads_for_withdrawal: Number(e.target.value)
+                    })
+                  }
+                  className="w-full min-h-[42px] rounded-xl bg-[#1A120A] border border-[#59401D] px-3 text-sm font-bold text-[#FFF4D9]"
+                />
+              </label>
+            </div>
+
+            <button
+              type="submit"
+              className="min-h-[46px] px-6 rounded-xl bg-[#FFDF18] text-[#1A1208] font-black text-sm"
+            >
+              Save All Settings
+            </button>
+          </form>
+        )}
+
+        {/* TAB 2: REQUIRED CHANNELS (Mandatory Join Gate) */}
+        {activeTab === 'channels' && (
+          <div className="space-y-4">
+            <form
+              onSubmit={handleAddChannel}
+              className="rounded-2xl bg-[#281C10] border border-[#59401D] p-5 space-y-3"
+            >
+              <h2 className="text-base font-black text-[#FFF4D9]">
+                Add Mandatory Telegram Channel (After 5s Splash)
+              </h2>
+              <p className="text-xs text-[#D5C4A4]">
+                Note: Add your Telegram Bot as an <b>Administrator</b> in each channel so membership verification works accurately.
+              </p>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+                <input
+                  type="text"
+                  required
+                  placeholder="Channel Name (e.g. Pepe News)"
+                  value={newChannel.title}
+                  onChange={(e) => setNewChannel({ ...newChannel, title: e.target.value })}
+                  className="min-h-[42px] rounded-xl bg-[#1A120A] border border-[#59401D] px-3 text-[#FFF4D9]"
+                />
+                <input
+                  type="text"
+                  required
+                  placeholder="@channel or -100123456"
+                  value={newChannel.chat_id}
+                  onChange={(e) => setNewChannel({ ...newChannel, chat_id: e.target.value })}
+                  className="min-h-[42px] rounded-xl bg-[#1A120A] border border-[#59401D] px-3 text-[#FFF4D9]"
+                />
+                <input
+                  type="url"
+                  required
+                  placeholder="https://t.me/channel"
+                  value={newChannel.url}
+                  onChange={(e) => setNewChannel({ ...newChannel, url: e.target.value })}
+                  className="min-h-[42px] rounded-xl bg-[#1A120A] border border-[#59401D] px-3 text-[#FFF4D9]"
+                />
+              </div>
+              <button
+                type="submit"
+                className="min-h-[42px] px-5 rounded-xl bg-[#FFDF18] text-[#1A1208] font-black text-xs flex items-center gap-1.5"
+              >
+                <Plus className="w-4 h-4" /> Add Channel
+              </button>
+            </form>
+
+            <div className="space-y-2.5">
+              {channels.map((ch) => (
+                <div
+                  key={ch.id}
+                  className="rounded-2xl bg-[#281C10] border border-[#59401D] p-3.5 flex items-center justify-between gap-3"
+                >
+                  <div className="min-w-0">
+                    <div className="text-sm font-black text-[#FFF4D9]">{ch.title}</div>
+                    <div className="text-xs text-[#D5C4A4] truncate">
+                      {ch.chat_id} · {ch.url}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void adminToggleChannel(session.access_token, ch.id, !ch.is_active).then(
+                          () => void loadAllAdminData(session.access_token)
+                        )
+                      }
+                      className={`px-3 py-1.5 rounded-lg text-xs font-black ${
+                        ch.is_active
+                          ? 'bg-emerald-500/20 text-emerald-300'
+                          : 'bg-[#1A120A] text-[#D5C4A4]'
+                      }`}
+                    >
+                      {ch.is_active ? 'Active' : 'Paused'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void adminDeleteChannel(session.access_token, ch.id).then(
+                          () => void loadAllAdminData(session.access_token)
+                        )
+                      }
+                      className="p-2 rounded-lg bg-red-950/50 text-red-300"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* TAB 3: TASKS MANAGER */}
+        {activeTab === 'tasks' && (
+          <div className="space-y-4">
+            <form
+              onSubmit={handleAddTask}
+              className="rounded-2xl bg-[#281C10] border border-[#59401D] p-5 space-y-3"
+            >
+              <h2 className="text-base font-black text-[#FFF4D9]">Add New Task</h2>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                <input
+                  type="text"
+                  required
+                  placeholder="Task Title (e.g. Follow on X)"
+                  value={newTask.title}
+                  onChange={(e) => setNewTask({ ...newTask, title: e.target.value })}
+                  className="min-h-[42px] rounded-xl bg-[#1A120A] border border-[#59401D] px-3 text-[#FFF4D9]"
+                />
+                <select
+                  value={newTask.task_type}
+                  onChange={(e) => setNewTask({ ...newTask, task_type: e.target.value })}
+                  className="min-h-[42px] rounded-xl bg-[#1A120A] border border-[#59401D] px-3 text-[#FFF4D9]"
+                >
+                  <option value="social_follow">Social Media Follow</option>
+                  <option value="telegram_join">Telegram Join</option>
+                  <option value="sponsored_ad">Sponsored Ad</option>
+                  <option value="link">Website / Custom Link</option>
+                  <option value="ads_milestone">Ads Milestone</option>
+                  <option value="mining_milestone">Mining Milestone</option>
+                </select>
+                <input
+                  type="number"
+                  required
+                  placeholder="Reward PEPE"
+                  value={newTask.reward}
+                  onChange={(e) => setNewTask({ ...newTask, reward: e.target.value })}
+                  className="min-h-[42px] rounded-xl bg-[#1A120A] border border-[#59401D] px-3 text-[#FFF4D9]"
+                />
+                {newTask.task_type === 'ads_milestone' ||
+                newTask.task_type === 'mining_milestone' ? (
+                  <input
+                    type="number"
+                    placeholder="Target Count (e.g. 10)"
+                    value={newTask.target_count}
+                    onChange={(e) => setNewTask({ ...newTask, target_count: e.target.value })}
+                    className="min-h-[42px] rounded-xl bg-[#1A120A] border border-[#59401D] px-3 text-[#FFF4D9]"
+                  />
+                ) : (
+                  <input
+                    type="url"
+                    placeholder="URL (optional for Sponsored Ad)"
+                    value={newTask.url}
+                    onChange={(e) => setNewTask({ ...newTask, url: e.target.value })}
+                    className="min-h-[42px] rounded-xl bg-[#1A120A] border border-[#59401D] px-3 text-[#FFF4D9]"
+                  />
+                )}
+              </div>
+              <button
+                type="submit"
+                className="min-h-[42px] px-5 rounded-xl bg-[#FFDF18] text-[#1A1208] font-black text-xs flex items-center gap-1.5"
+              >
+                <Plus className="w-4 h-4" /> Publish Task
+              </button>
+            </form>
+
+            <div className="space-y-2.5">
+              {tasks.map((t) => (
+                <div
+                  key={t.id}
+                  className="rounded-2xl bg-[#281C10] border border-[#59401D] p-3.5 flex items-center justify-between gap-3"
+                >
+                  <div className="min-w-0">
+                    <div className="text-sm font-black text-[#FFF4D9] truncate">{t.title}</div>
+                    <div className="text-xs text-[#FFDF18]">
+                      +{formatPoints(t.reward)} {APP_CONFIG.pointLabel} ·{' '}
+                      <span className="text-[#D5C4A4]">{t.task_type}</span>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void adminToggleTask(session.access_token, t.id, !t.is_active).then(
+                          () => void loadAllAdminData(session.access_token)
+                        )
+                      }
+                      className={`px-3 py-1.5 rounded-lg text-xs font-black ${
+                        t.is_active
+                          ? 'bg-emerald-500/20 text-emerald-300'
+                          : 'bg-[#1A120A] text-[#D5C4A4]'
+                      }`}
+                    >
+                      {t.is_active ? 'Active' : 'Paused'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void adminDeleteTask(session.access_token, t.id).then(
+                          () => void loadAllAdminData(session.access_token)
+                        )
+                      }
+                      className="p-2 rounded-lg bg-red-950/50 text-red-300"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* TAB 4: WITHDRAWALS */}
+        {activeTab === 'withdrawals' && (
+          <div className="space-y-3">
+            {withdrawals.length === 0 ? (
+              <div className="rounded-2xl bg-[#281C10] border border-[#59401D] p-6 text-center text-xs text-[#D5C4A4]">
+                No withdrawal requests yet.
+              </div>
+            ) : (
+              withdrawals.map((w) => {
+                const addr = w.bep20_address || w.bep20Address || '';
+                return (
+                  <div
+                    key={w.id}
+                    className="rounded-2xl bg-[#281C10] border border-[#59401D] p-4 space-y-2.5"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div>
+                        <div className="text-sm font-black text-[#FFF4D9]">
+                          {w.user_name || w.userName} ({w.telegram_id})
+                        </div>
+                        <div className="text-xs font-black text-[#FFDF18]">
+                          {formatPoints(w.amount)} {APP_CONFIG.pointLabel}
+                        </div>
+                      </div>
+                      <span
+                        className={`px-2.5 py-1 rounded-full text-[11px] font-black ${
+                          w.status === 'Paid'
+                            ? 'bg-emerald-500/20 text-emerald-300'
+                            : w.status === 'Rejected'
+                            ? 'bg-red-500/20 text-red-300'
+                            : 'bg-amber-500/20 text-[#FFDF18]'
+                        }`}
+                      >
+                        {w.status}
+                      </span>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2 rounded-xl bg-[#1A120A] p-2.5 text-xs font-mono">
+                      <span className="truncate">{addr}</span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          navigator.clipboard?.writeText(addr);
+                          setCopiedId(w.id);
+                          window.setTimeout(() => setCopiedId(null), 1500);
+                        }}
+                        className="px-2 py-1 rounded bg-[#281C10] text-[#FFDF18] flex items-center gap-1 shrink-0"
+                      >
+                        {copiedId === w.id ? (
+                          <Check className="w-3.5 h-3.5" />
+                        ) : (
+                          <Copy className="w-3.5 h-3.5" />
+                        )}
+                        Copy
+                      </button>
+                    </div>
+
+                    {w.status === 'Pending' && (
+                      <div className="flex flex-wrap gap-2">
+                        <input
+                          type="text"
+                          placeholder="Optional BSC Tx Hash (0x...)"
+                          value={txHashes[w.id] || ''}
+                          onChange={(e) =>
+                            setTxHashes({ ...txHashes, [w.id]: e.target.value })
+                          }
+                          className="flex-1 min-w-[180px] min-h-[38px] rounded-xl bg-[#1A120A] border border-[#59401D] px-3 text-xs font-mono"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => void handleWithdrawalAction(w.id, 'Paid')}
+                          className="px-4 min-h-[38px] rounded-xl bg-emerald-500 text-[#092112] text-xs font-black"
+                        >
+                          Mark Paid
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void handleWithdrawalAction(w.id, 'Rejected')}
+                          className="px-4 min-h-[38px] rounded-xl bg-red-600 text-white text-xs font-black"
+                        >
+                          Reject
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                );
+              })
+            )}
+          </div>
+        )}
+
+        {/* TAB 5: USERS */}
+        {activeTab === 'users' && (
+          <div className="space-y-3">
+            <input
+              type="text"
+              placeholder="Search user by name or Telegram ID..."
+              value={userSearch}
+              onChange={(e) => setUserSearch(e.target.value)}
+              className="w-full min-h-[44px] rounded-xl bg-[#281C10] border border-[#59401D] px-4 text-sm text-[#FFF4D9]"
+            />
+
+            <div className="space-y-2">
+              {filteredUsers.map((u) => (
+                <div
+                  key={u.telegram_id}
+                  className="rounded-2xl bg-[#281C10] border border-[#59401D] p-3.5 flex items-center justify-between gap-3"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <UserAvatar photoUrl={u.photo_url} name={u.username} size={40} />
+                    <div className="min-w-0">
+                      <div className="text-sm font-black text-[#FFF4D9] truncate">{u.username}</div>
+                      <div className="text-[11px] text-[#D5C4A4]">
+                        ID: {u.telegram_id} · Ads1: {u.lifetime_ads || 0} · Ads2:{' '}
+                        {u.lifetime_direct_link_visits || 0}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="text-right shrink-0">
+                    <div className="text-sm font-black text-[#FFDF18]">
+                      {formatPoints(u.balance)} {APP_CONFIG.pointLabel}
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};
