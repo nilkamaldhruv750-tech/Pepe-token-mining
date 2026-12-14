@@ -1,3 +1,8 @@
+declare const process: {
+  env: {
+    TELEGRAM_BOT_TOKEN?: string;
+  };
+};
 interface ChannelCheckInput {
   id: string;
   chat_id?: string;
