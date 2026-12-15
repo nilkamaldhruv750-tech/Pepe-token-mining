@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from "react";
 import {
   Lock,
   LogOut,
@@ -11,8 +11,8 @@ import {
   Plus,
   Copy,
   Check,
-  RefreshCw
-} from 'lucide-react';
+  RefreshCw,
+} from "lucide-react";
 import {
   APP_CONFIG,
   AppSettings,
@@ -21,8 +21,8 @@ import {
   SupabaseTaskItem,
   WithdrawalEntry,
   LeaderboardUserRow,
-  formatPoints
-} from '../config/appConfig';
+  formatPoints,
+} from "../config/appConfig";
 import {
   AdminSession,
   adminSignIn,
@@ -37,12 +37,12 @@ import {
   adminToggleTask,
   adminDeleteTask,
   adminFetchAllWithdrawals,
-  adminUpdateWithdrawalStatus,
-  adminFetchAllUsers
-} from '../services/supabaseApi';
-import { FrogMinerCoin, UserAvatar } from '../components/FrogMinerCoin';
+  api,
+  adminFetchAllUsers,
+} from "../services/supabaseApi";
+import { FrogMinerCoin, UserAvatar } from "../components/FrogMinerCoin";
 
-const ADMIN_SESSION_KEY = 'pepe_admin_auth_session';
+const ADMIN_SESSION_KEY = "pepe_admin_auth_session";
 
 export const AdminPanel: React.FC = () => {
   const [session, setSession] = useState<AdminSession | null>(() => {
@@ -54,14 +54,14 @@ export const AdminPanel: React.FC = () => {
     }
   });
 
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
-  const [loginError, setLoginError] = useState('');
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [loginError, setLoginError] = useState("");
   const [loggingIn, setLoggingIn] = useState(false);
 
   const [activeTab, setActiveTab] = useState<
-    'settings' | 'channels' | 'tasks' | 'withdrawals' | 'users'
-  >('settings');
+    "settings" | "channels" | "tasks" | "withdrawals" | "users"
+  >("settings");
   const [toast, setToast] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
@@ -71,17 +71,26 @@ export const AdminPanel: React.FC = () => {
   const [tasks, setTasks] = useState<SupabaseTaskItem[]>([]);
   const [withdrawals, setWithdrawals] = useState<WithdrawalEntry[]>([]);
   const [users, setUsers] = useState<LeaderboardUserRow[]>([]);
-  const [userSearch, setUserSearch] = useState('');
+  const [userSearch, setUserSearch] = useState("");
 
   // Forms
-  const [newChannel, setNewChannel] = useState({ title: '', chat_id: '', url: '' });
-  const [newTask, setNewTask] = useState({
-    title: '',
-    reward: '250',
-    task_type: 'social_follow',
-    url: '',
-    target_count: '10'
+  const [newChannel, setNewChannel] = useState({
+    title: "",
+    chat_id: "",
+    url: "",
   });
+  const [newTask, setNewTask] = useState({
+    title: "",
+    reward: "250",
+    task_type: "social_follow",
+    url: "",
+    target_count: "10",
+  });
+  const [recipient, to] = useState("");
+  const [message, body] = useState("");
+  const [photo, image] = useState("");
+  const [progress, report] = useState("");
+  const [sending, working] = useState(false);
   const [txHashes, setTxHashes] = useState<Record<string, string>>({});
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
@@ -97,7 +106,7 @@ export const AdminPanel: React.FC = () => {
       adminFetchAllChannels(token),
       adminFetchAllTasks(token),
       adminFetchAllWithdrawals(token),
-      adminFetchAllUsers(token)
+      adminFetchAllUsers(token),
     ]);
     setSettings(s);
     setChannels(chs);
@@ -116,14 +125,17 @@ export const AdminPanel: React.FC = () => {
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoggingIn(true);
-    setLoginError('');
+    setLoginError("");
     const res = await adminSignIn(email, password);
     setLoggingIn(false);
     if (!res.session) {
-      setLoginError(res.error || 'Login failed');
+      setLoginError(res.error || "Login failed");
       return;
     }
-    window.sessionStorage.setItem(ADMIN_SESSION_KEY, JSON.stringify(res.session));
+    window.sessionStorage.setItem(
+      ADMIN_SESSION_KEY,
+      JSON.stringify(res.session),
+    );
     setSession(res.session);
   };
 
@@ -144,12 +156,16 @@ export const AdminPanel: React.FC = () => {
             <h1 className="mt-3 text-xl font-black text-[#FFDF18]">
               {APP_CONFIG.appName} Admin
             </h1>
-            <p className="text-xs text-[#D5C4A4] mt-1">Sign in with your Gmail & Password</p>
+            <p className="text-xs text-[#D5C4A4] mt-1">
+              Sign in with your Gmail & Password
+            </p>
           </div>
 
           <div className="space-y-3">
             <div>
-              <label className="text-xs font-bold text-[#D5C4A4] block mb-1">Admin Gmail</label>
+              <label className="text-xs font-bold text-[#D5C4A4] block mb-1">
+                Admin Gmail
+              </label>
               <input
                 type="email"
                 required
@@ -161,7 +177,9 @@ export const AdminPanel: React.FC = () => {
             </div>
 
             <div>
-              <label className="text-xs font-bold text-[#D5C4A4] block mb-1">Password</label>
+              <label className="text-xs font-bold text-[#D5C4A4] block mb-1">
+                Password
+              </label>
               <input
                 type="password"
                 required
@@ -185,20 +203,27 @@ export const AdminPanel: React.FC = () => {
             className="w-full min-h-[48px] rounded-2xl bg-[#FFDF18] text-[#1A1208] font-black text-sm flex items-center justify-center gap-2 disabled:opacity-60"
           >
             <Lock className="w-4 h-4" />
-            {loggingIn ? 'Signing In...' : 'Login to Admin Panel'}
+            {loggingIn ? "Signing In..." : "Login to Admin Panel"}
           </button>
         </form>
       </div>
     );
   }
 
-  const totalBalance = users.reduce((sum, u) => sum + Number(u.balance || 0), 0);
-  const pendingWithdrawalsCount = withdrawals.filter((w) => w.status === 'Pending').length;
+  const totalBalance = users.reduce(
+    (sum, u) => sum + Number(u.balance || 0),
+    0,
+  );
+  const pendingWithdrawalsCount = withdrawals.filter(
+    (w) => w.status === "Pending",
+  ).length;
 
   const handleSaveSettings = async (e: React.FormEvent) => {
     e.preventDefault();
     const ok = await adminUpdateSettings(session.access_token, settings);
-    showToast(ok ? 'Settings updated live!' : 'Session expired — please re-login');
+    showToast(
+      ok ? "Settings updated live!" : "Session expired — please re-login",
+    );
   };
 
   const handleAddChannel = async (e: React.FormEvent) => {
@@ -208,11 +233,11 @@ export const AdminPanel: React.FC = () => {
       title: newChannel.title.trim(),
       chat_id: newChannel.chat_id.trim(),
       url: newChannel.url.trim(),
-      is_active: true
+      is_active: true,
     });
     if (ok) {
-      setNewChannel({ title: '', chat_id: '', url: '' });
-      showToast('Required channel added!');
+      setNewChannel({ title: "", chat_id: "", url: "" });
+      showToast("Required channel added!");
       void loadAllAdminData(session.access_token);
     }
   };
@@ -221,34 +246,121 @@ export const AdminPanel: React.FC = () => {
     e.preventDefault();
     if (!newTask.title) return;
     const isMilestone =
-      newTask.task_type === 'ads_milestone' || newTask.task_type === 'mining_milestone';
+      newTask.task_type === "ads_milestone" ||
+      newTask.task_type === "mining_milestone";
     const ok = await adminCreateTask(session.access_token, {
       title: newTask.title.trim(),
       reward: Number(newTask.reward) || 100,
       task_type: newTask.task_type,
       url: isMilestone ? null : newTask.url.trim() || null,
       target_count: isMilestone ? Number(newTask.target_count) || 10 : null,
-      is_active: true
+      is_active: true,
     });
     if (ok) {
-      setNewTask({ title: '', reward: '250', task_type: 'social_follow', url: '', target_count: '10' });
-      showToast('Task published to Mini App!');
+      setNewTask({
+        title: "",
+        reward: "250",
+        task_type: "social_follow",
+        url: "",
+        target_count: "10",
+      });
+      showToast("Task published to Mini App!");
       void loadAllAdminData(session.access_token);
     }
   };
 
-  const handleWithdrawalAction = async (id: string, status: 'Paid' | 'Rejected') => {
-    const ok = await adminUpdateWithdrawalStatus(session.access_token, id, status, txHashes[id]);
-    if (ok) {
-      showToast(`Withdrawal marked ${status}!`);
-      void loadAllAdminData(session.access_token);
+  const handleWithdrawalAction = async (
+    id: string,
+    status: "Paid" | "Rejected",
+  ) => {
+    if (
+      status === "Paid" &&
+      !/^0x[0-9a-f]{64}$/i.test(txHashes[id]?.trim() || "")
+    ) {
+      showToast("Enter the payment transaction hash first");
+      return;
     }
+    if (
+      !confirm(
+        status === "Paid"
+          ? "Confirm the transfer has succeeded before notifying this user."
+          : "Reject and return the balance?",
+      )
+    )
+      return;
+    await manage({ admin: "settle", id, status, hash: txHashes[id]?.trim() });
   };
+  async function manage(payload: object) {
+    if (sending || !session) return;
+    working(true);
+    try {
+      const result = await api({ ...payload }, session.access_token);
+      showToast(result.message);
+      report(result.message);
+      if ((payload as any).admin !== "connect")
+        await loadAllAdminData(session.access_token);
+    } catch (e: any) {
+      report(e.message);
+      showToast(e.message);
+    } finally {
+      working(false);
+    }
+  }
+  async function send() {
+    if (!session || sending || !message.trim()) return;
+    const ids = users
+      .filter(
+        (u) =>
+          !u.blocked &&
+          /^\d+$/.test(u.telegram_id) &&
+          (!recipient || recipient === u.telegram_id),
+      )
+      .map((u) => u.telegram_id);
+    if (!ids.length) {
+      report("No matching active user");
+      return;
+    }
+    if (!confirm("Send this message to " + ids.length + " Telegram user(s)?"))
+      return;
+    working(true);
+    let sent = 0,
+      photos = 0;
+    try {
+      for (let i = 0; i < ids.length; i += 10) {
+        if (i) await new Promise((r) => setTimeout(r, 1100));
+        const d = await api(
+          {
+            admin: "send",
+            text: message.trim(),
+            photo: photo.trim(),
+            ids: ids.slice(i, i + 10),
+          },
+          session.access_token,
+        );
+        sent += d.sent;
+        photos += d.photos;
+        report(
+          "Sent " +
+            sent +
+            " / " +
+            ids.length +
+            " • With photo " +
+            photos +
+            " • Processed " +
+            Math.min(ids.length, i + 10),
+        );
+      }
+    } catch (e: any) {
+      report("Stopped after " + sent + " sent. " + e.message);
+    } finally {
+      working(false);
+    }
+  }
 
   const filteredUsers = users.filter(
     (u) =>
-      (u.username || '').toLowerCase().includes(userSearch.toLowerCase()) ||
-      u.telegram_id.includes(userSearch)
+      (u.username || "").toLowerCase().includes(userSearch.toLowerCase()) ||
+      u.telegram_id.includes(userSearch),
   );
 
   return (
@@ -259,7 +371,9 @@ export const AdminPanel: React.FC = () => {
           <div className="flex items-center gap-3">
             <FrogMinerCoin size={42} />
             <div>
-              <h1 className="text-lg font-black text-[#FFDF18]">{APP_CONFIG.appName} Admin</h1>
+              <h1 className="text-lg font-black text-[#FFDF18]">
+                {APP_CONFIG.appName} Admin
+              </h1>
               <p className="text-xs text-[#D5C4A4]">{session.email}</p>
             </div>
           </div>
@@ -270,7 +384,9 @@ export const AdminPanel: React.FC = () => {
               onClick={() => void loadAllAdminData(session.access_token)}
               className="px-3 py-2 rounded-xl bg-[#1A120A] border border-[#59401D] text-xs font-bold flex items-center gap-1.5"
             >
-              <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+              <RefreshCw
+                className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`}
+              />
               Refresh
             </button>
             <button
@@ -294,10 +410,14 @@ export const AdminPanel: React.FC = () => {
         <section className="grid grid-cols-2 sm:grid-cols-4 gap-3">
           <div className="rounded-2xl bg-[#281C10] border border-[#59401D] p-3.5">
             <div className="text-[11px] text-[#D5C4A4]">Total Miners</div>
-            <div className="text-xl font-black text-[#FFF4D9] mt-0.5">{users.length}</div>
+            <div className="text-xl font-black text-[#FFF4D9] mt-0.5">
+              {users.length}
+            </div>
           </div>
           <div className="rounded-2xl bg-[#281C10] border border-[#59401D] p-3.5">
-            <div className="text-[11px] text-[#D5C4A4]">Total {APP_CONFIG.pointLabel}</div>
+            <div className="text-[11px] text-[#D5C4A4]">
+              Total {APP_CONFIG.pointLabel}
+            </div>
             <div className="text-xl font-black text-[#FFDF18] mt-0.5">
               {formatPoints(totalBalance)}
             </div>
@@ -319,11 +439,11 @@ export const AdminPanel: React.FC = () => {
         {/* Navigation Tabs */}
         <div className="flex flex-wrap gap-2">
           {[
-            { id: 'settings', label: 'App & Ads Settings', icon: Settings },
-            { id: 'channels', label: 'Join Channels', icon: Send },
-            { id: 'tasks', label: 'Tasks', icon: CheckSquare },
-            { id: 'withdrawals', label: 'Withdrawals', icon: Wallet },
-            { id: 'users', label: 'Users', icon: Users }
+            { id: "settings", label: "App & Ads Settings", icon: Settings },
+            { id: "channels", label: "Join Channels", icon: Send },
+            { id: "tasks", label: "Tasks", icon: CheckSquare },
+            { id: "withdrawals", label: "Withdrawals", icon: Wallet },
+            { id: "users", label: "Users", icon: Users },
           ].map((tab) => {
             const Icon = tab.icon;
             const active = activeTab === tab.id;
@@ -334,8 +454,8 @@ export const AdminPanel: React.FC = () => {
                 onClick={() => setActiveTab(tab.id as typeof activeTab)}
                 className={`px-4 py-2.5 rounded-xl text-xs font-black flex items-center gap-1.5 border ${
                   active
-                    ? 'bg-[#FFDF18] text-[#1A1208] border-[#FFDF18]'
-                    : 'bg-[#281C10] text-[#D5C4A4] border-[#59401D]'
+                    ? "bg-[#FFDF18] text-[#1A1208] border-[#FFDF18]"
+                    : "bg-[#281C10] text-[#D5C4A4] border-[#59401D]"
                 }`}
               >
                 <Icon className="w-4 h-4" />
@@ -346,59 +466,133 @@ export const AdminPanel: React.FC = () => {
         </div>
 
         {/* TAB 1: SETTINGS (Mining, Ad 1, Ad 2 Direct Link, Minimum Payout) */}
-        {activeTab === 'settings' && (
+        {activeTab === "settings" && (
           <form
             onSubmit={handleSaveSettings}
             className="rounded-2xl bg-[#281C10] border border-[#59401D] p-5 space-y-4"
           >
             <h2 className="text-base font-black text-[#FFF4D9]">
+              Referral & Telegram welcome
+            </h2>
+            <label className="block text-sm">
+              PEPE per verified referral
+              <input
+                required
+                min="0"
+                type="number"
+                className="mt-2 block p-3 w-full bg-black/40 rounded-xl"
+                value={settings.referral_reward}
+                onChange={(e) =>
+                  setSettings({
+                    ...settings,
+                    referral_reward: Number(e.target.value),
+                  })
+                }
+              />
+            </label>
+            <textarea
+              required
+              maxLength={1000}
+              aria-label="Welcome text"
+              placeholder="Welcome text for /start"
+              className="p-3 w-full bg-black/40 rounded-xl"
+              rows={6}
+              value={settings.welcome_text}
+              onChange={(e) =>
+                setSettings({ ...settings, welcome_text: e.target.value })
+              }
+            />
+            <input
+              type="url"
+              placeholder="Welcome photo HTTPS URL • blank uses PEPE banner"
+              className="p-3 w-full bg-black/40 rounded-xl"
+              value={settings.welcome_photo}
+              onChange={(e) =>
+                setSettings({ ...settings, welcome_photo: e.target.value })
+              }
+            />
+            <button
+              type="button"
+              disabled={sending}
+              className="text-[#FFDF18] font-bold"
+              onClick={() => {
+                if (
+                  confirm("Replace the current Telegram webhook for this bot?")
+                )
+                  void manage({ admin: "connect" });
+              }}
+            >
+              Connect Telegram /start
+            </button>
+            <div className="text-xs">{progress}</div>
+            <h2 className="font-bold">
               Mining, Monetag Direct Link & Payout Controls
             </h2>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
               <label className="space-y-1">
-                <span className="font-bold text-[#D5C4A4]">Mining Reward ({APP_CONFIG.pointLabel})</span>
+                <span className="font-bold text-[#D5C4A4]">
+                  Mining Reward ({APP_CONFIG.pointLabel})
+                </span>
                 <input
                   type="number"
                   value={settings.mining_session_reward}
                   onChange={(e) =>
-                    setSettings({ ...settings, mining_session_reward: Number(e.target.value) })
+                    setSettings({
+                      ...settings,
+                      mining_session_reward: Number(e.target.value),
+                    })
                   }
                   className="w-full min-h-[42px] rounded-xl bg-[#1A120A] border border-[#59401D] px-3 text-sm font-bold text-[#FFF4D9]"
                 />
               </label>
 
               <label className="space-y-1">
-                <span className="font-bold text-[#D5C4A4]">Mining Duration (Hours)</span>
+                <span className="font-bold text-[#D5C4A4]">
+                  Mining Duration (Hours)
+                </span>
                 <input
                   type="number"
                   value={settings.mining_session_hours}
                   onChange={(e) =>
-                    setSettings({ ...settings, mining_session_hours: Number(e.target.value) })
+                    setSettings({
+                      ...settings,
+                      mining_session_hours: Number(e.target.value),
+                    })
                   }
                   className="w-full min-h-[42px] rounded-xl bg-[#1A120A] border border-[#59401D] px-3 text-sm font-bold text-[#FFF4D9]"
                 />
               </label>
 
               <label className="space-y-1">
-                <span className="font-bold text-[#D5C4A4]">Watch Ad 1 Reward (Monetag SDK)</span>
+                <span className="font-bold text-[#D5C4A4]">
+                  Watch Ad 1 Reward (Monetag SDK)
+                </span>
                 <input
                   type="number"
                   value={settings.ad_reward_amount}
                   onChange={(e) =>
-                    setSettings({ ...settings, ad_reward_amount: Number(e.target.value) })
+                    setSettings({
+                      ...settings,
+                      ad_reward_amount: Number(e.target.value),
+                    })
                   }
                   className="w-full min-h-[42px] rounded-xl bg-[#1A120A] border border-[#59401D] px-3 text-sm font-bold text-[#FFF4D9]"
                 />
               </label>
 
               <label className="space-y-1">
-                <span className="font-bold text-[#D5C4A4]">Watch Ad 1 Daily Limit</span>
+                <span className="font-bold text-[#D5C4A4]">
+                  Watch Ad 1 Daily Limit
+                </span>
                 <input
                   type="number"
                   value={settings.daily_ad_cap}
                   onChange={(e) =>
-                    setSettings({ ...settings, daily_ad_cap: Number(e.target.value) })
+                    setSettings({
+                      ...settings,
+                      daily_ad_cap: Number(e.target.value),
+                    })
                   }
                   className="w-full min-h-[42px] rounded-xl bg-[#1A120A] border border-[#59401D] px-3 text-sm font-bold text-[#FFF4D9]"
                 />
@@ -411,57 +605,81 @@ export const AdminPanel: React.FC = () => {
                 <input
                   type="url"
                   value={settings.direct_link_url}
-                  onChange={(e) => setSettings({ ...settings, direct_link_url: e.target.value })}
+                  onChange={(e) =>
+                    setSettings({
+                      ...settings,
+                      direct_link_url: e.target.value,
+                    })
+                  }
                   placeholder="https://..."
                   className="w-full min-h-[42px] rounded-xl bg-[#1A120A] border border-[#59401D] px-3 text-sm text-[#FFF4D9]"
                 />
               </label>
 
               <label className="space-y-1">
-                <span className="font-bold text-[#D5C4A4]">Watch Ad 2 Direct Link Reward</span>
+                <span className="font-bold text-[#D5C4A4]">
+                  Watch Ad 2 Direct Link Reward
+                </span>
                 <input
                   type="number"
                   value={settings.direct_link_reward}
                   onChange={(e) =>
-                    setSettings({ ...settings, direct_link_reward: Number(e.target.value) })
+                    setSettings({
+                      ...settings,
+                      direct_link_reward: Number(e.target.value),
+                    })
                   }
                   className="w-full min-h-[42px] rounded-xl bg-[#1A120A] border border-[#59401D] px-3 text-sm font-bold text-[#FFF4D9]"
                 />
               </label>
 
               <label className="space-y-1">
-                <span className="font-bold text-[#D5C4A4]">Watch Ad 2 Daily Visit Limit</span>
+                <span className="font-bold text-[#D5C4A4]">
+                  Watch Ad 2 Daily Visit Limit
+                </span>
                 <input
                   type="number"
                   value={settings.daily_direct_link_cap}
                   onChange={(e) =>
-                    setSettings({ ...settings, daily_direct_link_cap: Number(e.target.value) })
+                    setSettings({
+                      ...settings,
+                      daily_direct_link_cap: Number(e.target.value),
+                    })
                   }
                   className="w-full min-h-[42px] rounded-xl bg-[#1A120A] border border-[#59401D] px-3 text-sm font-bold text-[#FFF4D9]"
                 />
               </label>
 
               <label className="space-y-1">
-                <span className="font-bold text-[#D5C4A4]">Minimum Payout ({APP_CONFIG.pointLabel})</span>
+                <span className="font-bold text-[#D5C4A4]">
+                  Minimum Payout ({APP_CONFIG.pointLabel})
+                </span>
                 <input
                   type="number"
                   value={settings.min_withdrawal_amount}
                   onChange={(e) =>
-                    setSettings({ ...settings, min_withdrawal_amount: Number(e.target.value) })
+                    setSettings({
+                      ...settings,
+                      min_withdrawal_amount: Number(e.target.value),
+                    })
                   }
                   className="w-full min-h-[42px] rounded-xl bg-[#1A120A] border border-[#59401D] px-3 text-sm font-bold text-[#FFF4D9]"
                 />
               </label>
 
               <label className="space-y-1">
-                <span className="font-bold text-[#D5C4A4]">Required Ads for Payout</span>
+                <span className="font-bold text-[#D5C4A4]">
+                  Required Ads for Payout
+                </span>
                 <input
                   type="number"
                   value={settings.required_lifetime_ads_for_withdrawal}
                   onChange={(e) =>
                     setSettings({
                       ...settings,
-                      required_lifetime_ads_for_withdrawal: Number(e.target.value)
+                      required_lifetime_ads_for_withdrawal: Number(
+                        e.target.value,
+                      ),
                     })
                   }
                   className="w-full min-h-[42px] rounded-xl bg-[#1A120A] border border-[#59401D] px-3 text-sm font-bold text-[#FFF4D9]"
@@ -479,7 +697,7 @@ export const AdminPanel: React.FC = () => {
         )}
 
         {/* TAB 2: REQUIRED CHANNELS (Mandatory Join Gate) */}
-        {activeTab === 'channels' && (
+        {activeTab === "channels" && (
           <div className="space-y-4">
             <form
               onSubmit={handleAddChannel}
@@ -489,7 +707,8 @@ export const AdminPanel: React.FC = () => {
                 Add Mandatory Telegram Channel (After 5s Splash)
               </h2>
               <p className="text-xs text-[#D5C4A4]">
-                Note: Add your Telegram Bot as an <b>Administrator</b> in each channel so membership verification works accurately.
+                Note: Add your Telegram Bot as an <b>Administrator</b> in each
+                channel so membership verification works accurately.
               </p>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
                 <input
@@ -497,7 +716,9 @@ export const AdminPanel: React.FC = () => {
                   required
                   placeholder="Channel Name (e.g. Pepe News)"
                   value={newChannel.title}
-                  onChange={(e) => setNewChannel({ ...newChannel, title: e.target.value })}
+                  onChange={(e) =>
+                    setNewChannel({ ...newChannel, title: e.target.value })
+                  }
                   className="min-h-[42px] rounded-xl bg-[#1A120A] border border-[#59401D] px-3 text-[#FFF4D9]"
                 />
                 <input
@@ -505,7 +726,9 @@ export const AdminPanel: React.FC = () => {
                   required
                   placeholder="@channel or -100123456"
                   value={newChannel.chat_id}
-                  onChange={(e) => setNewChannel({ ...newChannel, chat_id: e.target.value })}
+                  onChange={(e) =>
+                    setNewChannel({ ...newChannel, chat_id: e.target.value })
+                  }
                   className="min-h-[42px] rounded-xl bg-[#1A120A] border border-[#59401D] px-3 text-[#FFF4D9]"
                 />
                 <input
@@ -513,7 +736,9 @@ export const AdminPanel: React.FC = () => {
                   required
                   placeholder="https://t.me/channel"
                   value={newChannel.url}
-                  onChange={(e) => setNewChannel({ ...newChannel, url: e.target.value })}
+                  onChange={(e) =>
+                    setNewChannel({ ...newChannel, url: e.target.value })
+                  }
                   className="min-h-[42px] rounded-xl bg-[#1A120A] border border-[#59401D] px-3 text-[#FFF4D9]"
                 />
               </div>
@@ -532,7 +757,9 @@ export const AdminPanel: React.FC = () => {
                   className="rounded-2xl bg-[#281C10] border border-[#59401D] p-3.5 flex items-center justify-between gap-3"
                 >
                   <div className="min-w-0">
-                    <div className="text-sm font-black text-[#FFF4D9]">{ch.title}</div>
+                    <div className="text-sm font-black text-[#FFF4D9]">
+                      {ch.title}
+                    </div>
                     <div className="text-xs text-[#D5C4A4] truncate">
                       {ch.chat_id} · {ch.url}
                     </div>
@@ -541,23 +768,30 @@ export const AdminPanel: React.FC = () => {
                     <button
                       type="button"
                       onClick={() =>
-                        void adminToggleChannel(session.access_token, ch.id, !ch.is_active).then(
-                          () => void loadAllAdminData(session.access_token)
+                        void adminToggleChannel(
+                          session.access_token,
+                          ch.id,
+                          !ch.is_active,
+                        ).then(
+                          () => void loadAllAdminData(session.access_token),
                         )
                       }
                       className={`px-3 py-1.5 rounded-lg text-xs font-black ${
                         ch.is_active
-                          ? 'bg-emerald-500/20 text-emerald-300'
-                          : 'bg-[#1A120A] text-[#D5C4A4]'
+                          ? "bg-emerald-500/20 text-emerald-300"
+                          : "bg-[#1A120A] text-[#D5C4A4]"
                       }`}
                     >
-                      {ch.is_active ? 'Active' : 'Paused'}
+                      {ch.is_active ? "Active" : "Paused"}
                     </button>
                     <button
                       type="button"
                       onClick={() =>
-                        void adminDeleteChannel(session.access_token, ch.id).then(
-                          () => void loadAllAdminData(session.access_token)
+                        void adminDeleteChannel(
+                          session.access_token,
+                          ch.id,
+                        ).then(
+                          () => void loadAllAdminData(session.access_token),
                         )
                       }
                       className="p-2 rounded-lg bg-red-950/50 text-red-300"
@@ -572,25 +806,31 @@ export const AdminPanel: React.FC = () => {
         )}
 
         {/* TAB 3: TASKS MANAGER */}
-        {activeTab === 'tasks' && (
+        {activeTab === "tasks" && (
           <div className="space-y-4">
             <form
               onSubmit={handleAddTask}
               className="rounded-2xl bg-[#281C10] border border-[#59401D] p-5 space-y-3"
             >
-              <h2 className="text-base font-black text-[#FFF4D9]">Add New Task</h2>
+              <h2 className="text-base font-black text-[#FFF4D9]">
+                Add New Task
+              </h2>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
                 <input
                   type="text"
                   required
                   placeholder="Task Title (e.g. Follow on X)"
                   value={newTask.title}
-                  onChange={(e) => setNewTask({ ...newTask, title: e.target.value })}
+                  onChange={(e) =>
+                    setNewTask({ ...newTask, title: e.target.value })
+                  }
                   className="min-h-[42px] rounded-xl bg-[#1A120A] border border-[#59401D] px-3 text-[#FFF4D9]"
                 />
                 <select
                   value={newTask.task_type}
-                  onChange={(e) => setNewTask({ ...newTask, task_type: e.target.value })}
+                  onChange={(e) =>
+                    setNewTask({ ...newTask, task_type: e.target.value })
+                  }
                   className="min-h-[42px] rounded-xl bg-[#1A120A] border border-[#59401D] px-3 text-[#FFF4D9]"
                 >
                   <option value="social_follow">Social Media Follow</option>
@@ -605,16 +845,20 @@ export const AdminPanel: React.FC = () => {
                   required
                   placeholder="Reward PEPE"
                   value={newTask.reward}
-                  onChange={(e) => setNewTask({ ...newTask, reward: e.target.value })}
+                  onChange={(e) =>
+                    setNewTask({ ...newTask, reward: e.target.value })
+                  }
                   className="min-h-[42px] rounded-xl bg-[#1A120A] border border-[#59401D] px-3 text-[#FFF4D9]"
                 />
-                {newTask.task_type === 'ads_milestone' ||
-                newTask.task_type === 'mining_milestone' ? (
+                {newTask.task_type === "ads_milestone" ||
+                newTask.task_type === "mining_milestone" ? (
                   <input
                     type="number"
                     placeholder="Target Count (e.g. 10)"
                     value={newTask.target_count}
-                    onChange={(e) => setNewTask({ ...newTask, target_count: e.target.value })}
+                    onChange={(e) =>
+                      setNewTask({ ...newTask, target_count: e.target.value })
+                    }
                     className="min-h-[42px] rounded-xl bg-[#1A120A] border border-[#59401D] px-3 text-[#FFF4D9]"
                   />
                 ) : (
@@ -622,7 +866,9 @@ export const AdminPanel: React.FC = () => {
                     type="url"
                     placeholder="URL (optional for Sponsored Ad)"
                     value={newTask.url}
-                    onChange={(e) => setNewTask({ ...newTask, url: e.target.value })}
+                    onChange={(e) =>
+                      setNewTask({ ...newTask, url: e.target.value })
+                    }
                     className="min-h-[42px] rounded-xl bg-[#1A120A] border border-[#59401D] px-3 text-[#FFF4D9]"
                   />
                 )}
@@ -642,9 +888,11 @@ export const AdminPanel: React.FC = () => {
                   className="rounded-2xl bg-[#281C10] border border-[#59401D] p-3.5 flex items-center justify-between gap-3"
                 >
                   <div className="min-w-0">
-                    <div className="text-sm font-black text-[#FFF4D9] truncate">{t.title}</div>
+                    <div className="text-sm font-black text-[#FFF4D9] truncate">
+                      {t.title}
+                    </div>
                     <div className="text-xs text-[#FFDF18]">
-                      +{formatPoints(t.reward)} {APP_CONFIG.pointLabel} ·{' '}
+                      +{formatPoints(t.reward)} {APP_CONFIG.pointLabel} ·{" "}
                       <span className="text-[#D5C4A4]">{t.task_type}</span>
                     </div>
                   </div>
@@ -652,23 +900,27 @@ export const AdminPanel: React.FC = () => {
                     <button
                       type="button"
                       onClick={() =>
-                        void adminToggleTask(session.access_token, t.id, !t.is_active).then(
-                          () => void loadAllAdminData(session.access_token)
+                        void adminToggleTask(
+                          session.access_token,
+                          t.id,
+                          !t.is_active,
+                        ).then(
+                          () => void loadAllAdminData(session.access_token),
                         )
                       }
                       className={`px-3 py-1.5 rounded-lg text-xs font-black ${
                         t.is_active
-                          ? 'bg-emerald-500/20 text-emerald-300'
-                          : 'bg-[#1A120A] text-[#D5C4A4]'
+                          ? "bg-emerald-500/20 text-emerald-300"
+                          : "bg-[#1A120A] text-[#D5C4A4]"
                       }`}
                     >
-                      {t.is_active ? 'Active' : 'Paused'}
+                      {t.is_active ? "Active" : "Paused"}
                     </button>
                     <button
                       type="button"
                       onClick={() =>
                         void adminDeleteTask(session.access_token, t.id).then(
-                          () => void loadAllAdminData(session.access_token)
+                          () => void loadAllAdminData(session.access_token),
                         )
                       }
                       className="p-2 rounded-lg bg-red-950/50 text-red-300"
@@ -683,7 +935,7 @@ export const AdminPanel: React.FC = () => {
         )}
 
         {/* TAB 4: WITHDRAWALS */}
-        {activeTab === 'withdrawals' && (
+        {activeTab === "withdrawals" && (
           <div className="space-y-3">
             {withdrawals.length === 0 ? (
               <div className="rounded-2xl bg-[#281C10] border border-[#59401D] p-6 text-center text-xs text-[#D5C4A4]">
@@ -691,7 +943,7 @@ export const AdminPanel: React.FC = () => {
               </div>
             ) : (
               withdrawals.map((w) => {
-                const addr = w.bep20_address || w.bep20Address || '';
+                const addr = w.bep20_address || w.bep20Address || "";
                 return (
                   <div
                     key={w.id}
@@ -708,11 +960,11 @@ export const AdminPanel: React.FC = () => {
                       </div>
                       <span
                         className={`px-2.5 py-1 rounded-full text-[11px] font-black ${
-                          w.status === 'Paid'
-                            ? 'bg-emerald-500/20 text-emerald-300'
-                            : w.status === 'Rejected'
-                            ? 'bg-red-500/20 text-red-300'
-                            : 'bg-amber-500/20 text-[#FFDF18]'
+                          w.status === "Paid"
+                            ? "bg-emerald-500/20 text-emerald-300"
+                            : w.status === "Rejected"
+                              ? "bg-red-500/20 text-red-300"
+                              : "bg-amber-500/20 text-[#FFDF18]"
                         }`}
                       >
                         {w.status}
@@ -739,12 +991,12 @@ export const AdminPanel: React.FC = () => {
                       </button>
                     </div>
 
-                    {w.status === 'Pending' && (
+                    {w.status === "Pending" && (
                       <div className="flex flex-wrap gap-2">
                         <input
                           type="text"
-                          placeholder="Optional BSC Tx Hash (0x...)"
-                          value={txHashes[w.id] || ''}
+                          placeholder="Required for Paid • TX hash (0x...)"
+                          value={txHashes[w.id] || ""}
                           onChange={(e) =>
                             setTxHashes({ ...txHashes, [w.id]: e.target.value })
                           }
@@ -752,14 +1004,18 @@ export const AdminPanel: React.FC = () => {
                         />
                         <button
                           type="button"
-                          onClick={() => void handleWithdrawalAction(w.id, 'Paid')}
+                          onClick={() =>
+                            void handleWithdrawalAction(w.id, "Paid")
+                          }
                           className="px-4 min-h-[38px] rounded-xl bg-emerald-500 text-[#092112] text-xs font-black"
                         >
                           Mark Paid
                         </button>
                         <button
                           type="button"
-                          onClick={() => void handleWithdrawalAction(w.id, 'Rejected')}
+                          onClick={() =>
+                            void handleWithdrawalAction(w.id, "Rejected")
+                          }
                           className="px-4 min-h-[38px] rounded-xl bg-red-600 text-white text-xs font-black"
                         >
                           Reject
@@ -774,8 +1030,50 @@ export const AdminPanel: React.FC = () => {
         )}
 
         {/* TAB 5: USERS */}
-        {activeTab === 'users' && (
+        {activeTab === "users" && (
           <div className="space-y-3">
+            <section
+              id="compose"
+              className="p-4 space-y-3 rounded-2xl border border-[#59401D] bg-[#281C10]"
+            >
+              <h2 className="font-bold text-[#FFDF18]">Telegram message</h2>
+              <input
+                className="p-3 w-full bg-black/40 rounded-xl"
+                placeholder="Telegram ID • blank sends to all active users"
+                value={recipient}
+                onChange={(e) => to(e.target.value.trim())}
+              />
+              <input
+                className="p-3 w-full bg-black/40 rounded-xl"
+                placeholder="Optional photo HTTPS URL"
+                value={photo}
+                onChange={(e) => image(e.target.value)}
+              />
+              <textarea
+                className="p-3 w-full bg-black/40 rounded-xl"
+                rows={4}
+                maxLength={1000}
+                placeholder="Write your message"
+                value={message}
+                onChange={(e) => body(e.target.value)}
+              />
+              <div className="text-xs">
+                🐸 Open PEPE Mining button included • Keep this page open until
+                finished.
+              </div>
+              <button
+                disabled={sending || !message.trim()}
+                className="py-2 px-4 bg-yellow-400 text-black rounded-xl font-bold disabled:opacity-50"
+                onClick={send}
+              >
+                {sending
+                  ? "Sending…"
+                  : recipient
+                    ? "Send to user"
+                    : "Send to all active users"}
+              </button>
+              <div role="status">{progress}</div>
+            </section>
             <input
               type="text"
               placeholder="Search user by name or Telegram ID..."
@@ -791,18 +1089,53 @@ export const AdminPanel: React.FC = () => {
                   className="rounded-2xl bg-[#281C10] border border-[#59401D] p-3.5 flex items-center justify-between gap-3"
                 >
                   <div className="flex items-center gap-3 min-w-0">
-                    <UserAvatar photoUrl={u.photo_url} name={u.username} size={40} />
+                    <UserAvatar
+                      photoUrl={u.photo_url}
+                      name={u.username}
+                      size={40}
+                    />
                     <div className="min-w-0">
-                      <div className="text-sm font-black text-[#FFF4D9] truncate">{u.username}</div>
+                      <div className="text-sm font-black text-[#FFF4D9] truncate">
+                        {u.username}
+                      </div>
                       <div className="text-[11px] text-[#D5C4A4]">
-                        ID: {u.telegram_id} · Ads1: {u.lifetime_ads || 0} · Ads2:{' '}
-                        {u.lifetime_direct_link_visits || 0}
+                        ID: {u.telegram_id} · Ads1: {u.lifetime_ads || 0} ·
+                        Ads2: {u.lifetime_direct_link_visits || 0}
                       </div>
                     </div>
                   </div>
                   <div className="text-right shrink-0">
                     <div className="text-sm font-black text-[#FFDF18]">
                       {formatPoints(u.balance)} {APP_CONFIG.pointLabel}
+                      <button
+                        className="block ml-auto text-xs py-2 text-white"
+                        onClick={() => {
+                          to(u.telegram_id);
+                          document.getElementById("compose")?.scrollIntoView();
+                        }}
+                      >
+                        Message
+                      </button>
+                      <button
+                        disabled={sending}
+                        className="text-xs rounded-lg border px-2 py-1"
+                        onClick={() => {
+                          if (
+                            confirm(
+                              (u.blocked ? "Unblock " : "Block ") +
+                                u.username +
+                                "?",
+                            )
+                          )
+                            void manage({
+                              admin: "block",
+                              id: u.telegram_id,
+                              blocked: !u.blocked,
+                            });
+                        }}
+                      >
+                        {u.blocked ? "Unblock" : "Block"}
+                      </button>
                     </div>
                   </div>
                 </div>

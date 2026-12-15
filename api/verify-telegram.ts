@@ -1,150 +1,327 @@
-declare const process: {
-  env: {
-    TELEGRAM_BOT_TOKEN?: string;
+import { createHmac, timingSafeEqual } from "node:crypto";
+const bot = process.env.TELEGRAM_BOT_TOKEN || "";
+const secret = process.env.SUPABASE_SERVICE_ROLE_KEY || "";
+const url =
+  process.env.SUPABASE_URL || "https://wgbokfqhjnrpsmvgesxa.supabase.co";
+const domain =
+  process.env.VERCEL_PROJECT_PRODUCTION_URL || "pepe-token-mining.vercel.app";
+const link = "https://t.me/Pepetokenmining_bot/Pepemining";
+const hook = createHmac("sha256", bot).update("pepe-webhook-v1").digest("hex");
+function equal(a: string, b: string) {
+  const x = Buffer.from(a),
+    y = Buffer.from(b);
+  return x.length === y.length && timingSafeEqual(x, y);
+}
+export function identity(raw: string) {
+  const data = new URLSearchParams(raw);
+  const hash = data.get("hash") || "";
+  data.delete("hash");
+  data.sort();
+  const check = Array.from(data, ([k, v]) => k + "=" + v).join("\n");
+  const k = createHmac("sha256", "WebAppData").update(bot).digest();
+  const age = Date.now() / 1000 - Number(data.get("auth_date"));
+  if (
+    !bot ||
+    !equal(hash, createHmac("sha256", k).update(check).digest("hex")) ||
+    !Number.isFinite(age) ||
+    age < -60 ||
+    age > 86400
+  )
+    return;
+  const user = JSON.parse(data.get("user") || "{}");
+  if (!Number.isSafeInteger(user.id) || user.id <= 0) return;
+  return {
+    id: String(user.id),
+    name:
+      [user.first_name, user.last_name].filter(Boolean).join(" ") ||
+      user.username ||
+      "Miner",
+    photo: user.photo_url || null,
+    ref: data.get("start_param")?.match(/^ref_(\d+)$/)?.[1],
   };
-};
-interface ChannelCheckInput {
-  id: string;
-  chat_id?: string;
-  url?: string;
-  title?: string;
 }
-
-function normalizeChatId(channel: ChannelCheckInput): string {
-  const raw = (channel.chat_id || '').trim();
-
-  if (raw) {
-    if (
-      raw.startsWith('@') ||
-      raw.startsWith('-100') ||
-      /^-?\d+$/.test(raw)
-    ) {
-      return raw;
-    }
-
-    return `@${raw.replace(/^https?:\/\/t\.me\//i, '').split('/')[0]}`;
-  }
-
-  const url = (channel.url || '').trim();
-  const match = url.match(/t\.me\/([A-Za-z0-9_]+)/i);
-
-  if (match && match[1] && !match[1].startsWith('+')) {
-    return `@${match[1]}`;
-  }
-
-  return '';
+async function db(
+  path: string,
+  body?: unknown,
+  method = body ? "POST" : "GET",
+  access = "",
+) {
+  const headers: Record<string, string> = {
+    apikey: secret,
+    "Content-Type": "application/json",
+  };
+  if (access || secret.startsWith("ey"))
+    headers.Authorization = "Bearer " + (access || secret);
+  const r = await fetch(url + path, {
+    method,
+    headers,
+    body: body ? JSON.stringify(body) : undefined,
+    signal: AbortSignal.timeout(9000),
+  });
+  if (!r.ok) throw Error("Database request failed");
+  return r.status === 204 ? null : r.json();
 }
-
-export default async function handler(req: any, res: any) {
-  if (req.method !== 'POST') {
-    return res.status(405).json({
-      ok: false,
-      message: 'Method not allowed'
-    });
-  }
-
-  const botToken = process.env.TELEGRAM_BOT_TOKEN;
-
-  if (!botToken) {
-    return res.status(200).json({
-      ok: false,
-      error: 'BOT_TOKEN_MISSING',
-      message: 'TELEGRAM_BOT_TOKEN is not set in Vercel Environment Variables.'
-    });
-  }
-
+const read = (q: string) => db("/rest/v1/" + q);
+async function tg(method: string, params: object) {
+  const r = await fetch("https://api.telegram.org/bot" + bot + "/" + method, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(params),
+    signal: AbortSignal.timeout(7000),
+  });
+  return await r.json();
+}
+async function send(chat_id: string, text: string, photo?: string) {
+  const base = {
+    chat_id,
+    reply_markup: {
+      inline_keyboard: [[{ text: "🐸 Open PEPE Mining", url: link }]],
+    },
+  };
   try {
-    const body =
-      typeof req.body === 'string'
-        ? JSON.parse(req.body)
-        : req.body || {};
-
-    const telegramId = String(body.telegram_id || '').trim();
-
-    const channels: ChannelCheckInput[] =
-      Array.isArray(body.channels) ? body.channels : [];
-
-    if (!telegramId || !/^\d+$/.test(telegramId)) {
-      return res.status(200).json({
-        ok: false,
-        error: 'INVALID_TELEGRAM_USER',
-        message: 'Open this Mini App inside Telegram to verify channel membership.'
-      });
+    if (photo && /^https:\/\//i.test(photo)) {
+      const result = await tg("sendPhoto", { ...base, photo, caption: text });
+      if (result.ok) return "photo";
+      if (result.error_code !== 400) return "failed";
     }
-
-    if (channels.length === 0) {
-      return res.status(200).json({
-        ok: true,
-        allJoined: true,
-        results: []
-      });
-    }
-
-    const results = await Promise.all(
-      channels.map(async (ch) => {
-        const chatId = normalizeChatId(ch);
-
-        if (!chatId) {
-          return {
-            id: ch.id,
-            title: ch.title || 'Channel',
-            joined: false,
-            error: 'Invalid chat_id configured in admin panel'
-          };
-        }
-
-        const apiUrl =
-          `https://api.telegram.org/bot${botToken}/getChatMember?chat_id=${encodeURIComponent(
-            chatId
-          )}&user_id=${encodeURIComponent(telegramId)}`;
-
-        const tgRes = await fetch(apiUrl);
-        const tgData = await tgRes.json();
-
-        if (!tgData.ok) {
-          return {
-            id: ch.id,
-            title: ch.title || chatId,
-            joined: false,
-            error:
-              tgData.description ||
-              'Make sure bot is admin in this channel'
-          };
-        }
-
-        const status = tgData.result?.status;
-
-        const isMember =
-          status === 'member' ||
-          status === 'administrator' ||
-          status === 'creator' ||
-          (
-            status === 'restricted' &&
-            tgData.result?.is_member === true
-          );
-
-        return {
-          id: ch.id,
-          title: ch.title || chatId,
-          joined: Boolean(isMember),
-          status
-        };
-      })
+    return (await tg("sendMessage", { ...base, text })).ok ? "text" : "failed";
+  } catch {
+    return "failed";
+  }
+}
+async function joined(id: string, chat: string) {
+  const match = chat
+    .trim()
+    .match(/^(?:https?:\/\/t\.me\/|@)?([a-zA-Z0-9_]+)\/?$/);
+  const chat_id = /^-?\d+$/.test(chat) ? chat : match ? "@" + match[1] : "";
+  if (!chat_id) return false;
+  const r = await tg("getChatMember", { chat_id, user_id: id });
+  return (
+    !!r.ok &&
+    (["member", "administrator", "creator"].includes(r.result.status) ||
+      (r.result.status === "restricted" && r.result.is_member === true))
+  );
+}
+export default async function handler(req: any, res: any) {
+  res.setHeader("Cache-Control", "no-store");
+  const fail = (message: string, code = 400) =>
+    res.status(code).json({ ok: false, message });
+  if (req.method !== "POST") return fail("POST required", 405);
+  if (!bot || !secret)
+    return fail(
+      "Set TELEGRAM_BOT_TOKEN and SUPABASE_SERVICE_ROLE_KEY in Vercel.",
+      503,
     );
-
-    const allJoined = results.every((r) => r.joined);
-
-    return res.status(200).json({
+  try {
+    const b = req.body || {};
+    const rpc = (who: string, op: string, arg: object) =>
+      db("/rest/v1/rpc/pepe_action", { who, op, arg });
+    const settings = async () => (await read("app_settings?id=eq.1"))[0];
+    const welcome = async (id: string) => {
+      const s = await settings();
+      return send(
+        id,
+        s.welcome_text,
+        s.welcome_photo || "https://" + domain + "/welcome.png",
+      );
+    };
+    if (req.headers["x-telegram-bot-api-secret-token"]) {
+      if (!equal(req.headers["x-telegram-bot-api-secret-token"], hook))
+        return fail("Unauthorized", 403);
+      const m = b.message;
+      if (
+        m?.chat?.type === "private" &&
+        /^\/start(?:@\w+)?(?:\s|$)/.test(m.text || "")
+      ) {
+        const id = String(m.chat.id);
+        if (
+          !(await read("users?select=blocked&telegram_id=eq." + id))[0]?.blocked
+        )
+          await welcome(id);
+      }
+      return res.json({ ok: true });
+    }
+    if (b.admin) {
+      const token = String(req.headers.authorization || "").replace(
+        /^Bearer /,
+        "",
+      );
+      if (!token) return fail("Login required", 401);
+      const me = await db("/auth/v1/user", undefined, "GET", token);
+      if (!me.id || !(await read("pepe_admins?uid=eq." + me.id)).length)
+        return fail("Admin access required", 403);
+      if (b.admin === "connect") {
+        const r = await tg("setWebhook", {
+          url: "https://" + domain + "/api/verify-telegram",
+          secret_token: hook,
+          allowed_updates: ["message"],
+        });
+        return r.ok
+          ? res.json({
+              ok: true,
+              message: "Bot connected. Send /start in Telegram.",
+            })
+          : fail("Webhook rejected");
+      }
+      if (b.admin === "settle") {
+        const a = await rpc("", "settle", {
+          key: b.id,
+          status: b.status,
+          hash: b.hash,
+        });
+        const result = a.notice
+          ? await send(a.notice.id, a.notice.text)
+          : "refund";
+        return res.json({
+          ok: true,
+          message:
+            result === "refund"
+              ? "Rejected and refunded"
+              : result === "failed"
+                ? "Paid saved. Bot message failed."
+                : "Paid saved. Message sent.",
+        });
+      }
+      if (
+        b.admin === "block" &&
+        /^\d+$/.test(b.id) &&
+        typeof b.blocked === "boolean"
+      ) {
+        await db(
+          "/rest/v1/users?telegram_id=eq." + b.id,
+          { blocked: b.blocked, verified_until: null },
+          "PATCH",
+        );
+        return res.json({
+          ok: true,
+          message: b.blocked ? "User blocked" : "User unblocked",
+        });
+      }
+      if (
+        b.admin === "send" &&
+        typeof b.text === "string" &&
+        b.text.trim() &&
+        b.text.length <= 1000
+      ) {
+        const ids = Array.isArray(b.ids)
+          ? b.ids.filter((id: any) => /^\d+$/.test(id)).slice(0, 10)
+          : [];
+        if (!ids.length) return fail("Select recipients");
+        const users = await read(
+          "users?select=telegram_id&blocked=eq.false&telegram_id=in.(" +
+            ids.join(",") +
+            ")",
+        );
+        const results = await Promise.all(
+          users.map((u: any) => send(u.telegram_id, b.text, b.photo)),
+        );
+        return res.json({
+          ok: true,
+          sent: results.filter((x) => x !== "failed").length,
+          photos: results.filter((x) => x === "photo").length,
+        });
+      }
+      return fail("Invalid admin request");
+    }
+    const user = identity(b.initData);
+    if (!user) return fail("Open this Mini App again from Telegram.", 401);
+    const { id } = user;
+    const op = String(b.op || "open");
+    const key = String(b.key ?? "");
+    if (
+      ![
+        "open",
+        "state",
+        "top",
+        "wallet",
+        "withdraw",
+        "mining",
+        "ad",
+        "direct_link",
+        "task",
+        "start",
+        "ticket",
+      ].includes(op)
+    )
+      return fail("Unknown action");
+    const current = (
+      await read("users?select=blocked,verified_until&telegram_id=eq." + id)
+    )[0];
+    if (current?.blocked)
+      return fail("Your account is blocked. Contact the admin.", 403);
+    if (
+      !current?.verified_until ||
+      Date.parse(current.verified_until) < Date.now() ||
+      op === "open"
+    ) {
+      const channels = await read("required_channels?is_active=eq.true");
+      const results = await Promise.all(
+        channels.map(async (c: any) => ({
+          id: c.id,
+          joined: await joined(id, c.chat_id || c.url),
+        })),
+      );
+      if (results.some((c) => !c.joined))
+        return res.json({ ok: true, allJoined: false, channels, results });
+      const a = await rpc(id, "open", user);
+      if (a.notice) await send(a.notice.id, a.notice.text);
+    }
+    if (op === "top") {
+      const rows = await read(
+        "users?select=username,telegram_id,photo_url,total_earned&blocked=eq.false&telegram_id=match.^(%5B0-9%5D%2B)$&order=total_earned.desc,created_at.asc,telegram_id.asc&limit=100",
+      );
+      return res.json({
+        ok: true,
+        rows: rows.map((r: any) => ({
+          ...r,
+          telegram_id:
+            r.telegram_id === id
+              ? id
+              : createHmac("sha256", bot)
+                  .update(r.telegram_id)
+                  .digest("hex")
+                  .slice(0, 16),
+        })),
+      });
+    }
+    if (op === "task") {
+      if (!/^[0-9a-f-]{36}$/.test(key)) return fail("Invalid task");
+      const t = (await read("tasks?id=eq." + key + "&is_active=eq.true"))[0];
+      if (
+        !t ||
+        (t.task_type === "telegram_join" && !(await joined(id, t.url || "")))
+      )
+        return fail("Join the channel first.");
+    }
+    const a = await rpc(id, op === "open" ? "state" : op, { key });
+    if (a.blocked || a.expired) return fail("Reopen the app in Telegram.", 403);
+    const extra: any = {};
+    if (["open", "state", "withdraw"].includes(op)) {
+      [extra.settings, extra.history, extra.withdrawals] = await Promise.all([
+        settings(),
+        read(
+          "activity_history?telegram_id=eq." +
+            id +
+            "&order=created_at.desc&limit=60",
+        ),
+        read(
+          "withdrawals?telegram_id=eq." +
+            id +
+            "&order=created_at.desc&limit=100",
+        ),
+      ]);
+    }
+    return res.json({
       ok: true,
-      allJoined,
-      results
+      allJoined: true,
+      user: a.user,
+      change: a.change,
+      ...extra,
     });
-
-  } catch (err: any) {
-    return res.status(500).json({
-      ok: false,
-      error: 'SERVER_ERROR',
-      message: err?.message || 'Verification failed'
-    });
+  } catch {
+    return fail(
+      "Request failed. Refresh and check your settings or eligibility.",
+      409,
+    );
   }
 }

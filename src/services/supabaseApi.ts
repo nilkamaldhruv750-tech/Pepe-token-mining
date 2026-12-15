@@ -8,16 +8,16 @@ import {
   WithdrawalEntry,
   ActivityEntry,
   UserMiningState,
-  getTelegramUserProfile
-} from '../config/appConfig';
+  getTelegramUserProfile,
+} from "../config/appConfig";
 
 const { url, anonKey } = APP_CONFIG.supabase;
 
 function baseHeaders(authToken?: string): Record<string, string> {
   return {
     apikey: anonKey,
-    Authorization: `Bearer ${authToken || anonKey}`,
-    'Content-Type': 'application/json'
+    ...(authToken ? { Authorization: "Bearer " + authToken } : {}),
+    "Content-Type": "application/json",
   };
 }
 
@@ -27,7 +27,7 @@ function baseHeaders(authToken?: string): Record<string, string> {
 export async function fetchAppSettings(): Promise<AppSettings> {
   try {
     const res = await fetch(`${url}/rest/v1/app_settings?id=eq.1&select=*`, {
-      headers: baseHeaders()
+      headers: baseHeaders(),
     });
     if (!res.ok) return DEFAULT_APP_SETTINGS;
     const rows = await res.json();
@@ -40,54 +40,13 @@ export async function fetchAppSettings(): Promise<AppSettings> {
   return DEFAULT_APP_SETTINGS;
 }
 
-export async function fetchRequiredChannels(): Promise<RequiredChannelItem[]> {
-  try {
-    const res = await fetch(
-      `${url}/rest/v1/required_channels?select=*&is_active=eq.true&order=created_at.asc`,
-      { headers: baseHeaders() }
-    );
-    if (!res.ok) return [];
-    const data = await res.json();
-    return Array.isArray(data) ? (data as RequiredChannelItem[]) : [];
-  } catch {
-    return [];
-  }
-}
-
-export async function syncUserToSupabase(state: UserMiningState): Promise<void> {
-  const tgUser = getTelegramUserProfile();
-  try {
-    await fetch(`${url}/rest/v1/users?on_conflict=telegram_id`, {
-      method: 'POST',
-      headers: {
-        ...baseHeaders(),
-        Prefer: 'resolution=merge-duplicates'
-      },
-      body: JSON.stringify({
-        telegram_id: tgUser.id,
-        username: state.userName || tgUser.name,
-        photo_url: state.photoUrl || tgUser.photoUrl || null,
-        balance: state.balance,
-        today_earnings: state.todayEarnings,
-        today_ads: state.todayAds,
-        lifetime_ads: state.lifetimeAds,
-        today_direct_link_visits: state.todayDirectLinkVisits,
-        lifetime_direct_link_visits: state.lifetimeDirectLinkVisits,
-        task_rewards_total: state.taskRewardsTotal,
-        bep20_address: state.savedBep20Address || null,
-        updated_at: new Date().toISOString()
-      })
-    });
-  } catch {
-    // Keep offline fallback smooth
-  }
-}
-
-export async function fetchActiveTasksFromSupabase(): Promise<SupabaseTaskItem[]> {
+export async function fetchActiveTasksFromSupabase(): Promise<
+  SupabaseTaskItem[]
+> {
   try {
     const res = await fetch(
       `${url}/rest/v1/tasks?select=*&is_active=eq.true&order=created_at.asc`,
-      { headers: baseHeaders() }
+      { headers: baseHeaders() },
     );
     if (!res.ok) return [];
     const data = await res.json();
@@ -97,95 +56,26 @@ export async function fetchActiveTasksFromSupabase(): Promise<SupabaseTaskItem[]
   }
 }
 
-export async function fetchLeaderboardFromSupabase(): Promise<LeaderboardUserRow[]> {
-  try {
-    const res = await fetch(
-      `${url}/rest/v1/users?select=telegram_id,username,photo_url,balance&order=balance.desc&limit=50`,
-      { headers: baseHeaders() }
-    );
-    if (!res.ok) return [];
-    const data = await res.json();
-    return Array.isArray(data) ? (data as LeaderboardUserRow[]) : [];
-  } catch {
-    return [];
-  }
-}
-
-export async function insertWithdrawalToSupabase(entry: WithdrawalEntry): Promise<void> {
-  const tgUser = getTelegramUserProfile();
-  try {
-    await fetch(`${url}/rest/v1/withdrawals`, {
-      method: 'POST',
-      headers: baseHeaders(),
-      body: JSON.stringify({
-        id: entry.id,
-        telegram_id: tgUser.id,
-        user_name: entry.userName || entry.user_name,
-        amount: entry.amount,
-        bep20_address: entry.bep20Address || entry.bep20_address,
-        status: entry.status
-      })
+export async function api(body: Record<string, unknown>, token?: string) {
+  const r = await fetch("/api/verify-telegram", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      ...(token ? { Authorization: "Bearer " + token } : {}),
+    },
+    body: JSON.stringify(
+      token
+        ? body
+        : { ...body, initData: (window as any).Telegram?.WebApp?.initData },
+    ),
+  });
+  const d = await r.json();
+  if (!r.ok || !d.ok)
+    throw Object.assign(new Error(d.message || "Request failed"), {
+      code: r.status,
     });
-  } catch {
-    // Local record remains intact
-  }
+  return d;
 }
-
-export async function fetchUserWithdrawalsFromSupabase(telegramId: string): Promise<WithdrawalEntry[]> {
-  try {
-    const res = await fetch(
-      `${url}/rest/v1/withdrawals?telegram_id=eq.${encodeURIComponent(
-        telegramId
-      )}&select=*&order=created_at.desc&limit=50`,
-      { headers: baseHeaders() }
-    );
-    if (!res.ok) return [];
-    const data = await res.json();
-    return Array.isArray(data) ? (data as WithdrawalEntry[]) : [];
-  } catch {
-    return [];
-  }
-}
-
-export async function insertActivityToSupabase(entry: ActivityEntry): Promise<void> {
-  const tgUser = getTelegramUserProfile();
-  try {
-    await fetch(`${url}/rest/v1/activity_history`, {
-      method: 'POST',
-      headers: baseHeaders(),
-      body: JSON.stringify({
-        id: entry.id,
-        telegram_id: tgUser.id,
-        title: entry.title,
-        category: entry.category,
-        amount: entry.amount,
-        created_at: entry.created_at
-      })
-    });
-  } catch {
-    // Keep local history intact
-  }
-}
-
-export async function fetchUserActivityFromSupabase(telegramId: string): Promise<ActivityEntry[]> {
-  try {
-    const res = await fetch(
-      `${url}/rest/v1/activity_history?telegram_id=eq.${encodeURIComponent(
-        telegramId
-      )}&select=*&order=created_at.desc&limit=50`,
-      { headers: baseHeaders() }
-    );
-    if (!res.ok) return [];
-    const data = await res.json();
-    return Array.isArray(data) ? (data as ActivityEntry[]) : [];
-  } catch {
-    return [];
-  }
-}
-
-// ============================================================================
-// ADMIN AUTHENTICATION & MANAGEMENT APIs (Supabase Auth Email + Password)
-// ============================================================================
 export interface AdminSession {
   access_token: string;
   email: string;
@@ -193,48 +83,62 @@ export interface AdminSession {
 
 export async function adminSignIn(
   email: string,
-  password: string
+  password: string,
 ): Promise<{ session: AdminSession | null; error?: string }> {
   try {
     const res = await fetch(`${url}/auth/v1/token?grant_type=password`, {
-      method: 'POST',
+      method: "POST",
       headers: {
         apikey: anonKey,
-        'Content-Type': 'application/json'
+        "Content-Type": "application/json",
       },
-      body: JSON.stringify({ email: email.trim(), password })
+      body: JSON.stringify({ email: email.trim(), password }),
     });
     const data = await res.json();
     if (!res.ok || !data.access_token) {
-      return { session: null, error: data.error_description || data.msg || 'Invalid email or password' };
+      return {
+        session: null,
+        error:
+          data.error_description || data.msg || "Invalid email or password",
+      };
     }
+    const check = await fetch(url + "/rest/v1/pepe_admins?select=uid", {
+      headers: baseHeaders(data.access_token),
+    });
+    if (!check.ok || !(await check.json()).length)
+      return { session: null, error: "Admin UID not approved" };
     return {
       session: {
         access_token: data.access_token,
-        email: data.user?.email || email.trim()
-      }
+        email: data.user?.email || email.trim(),
+      },
     };
   } catch {
-    return { session: null, error: 'Network error during login' };
+    return { session: null, error: "Network error during login" };
   }
 }
 
 export async function adminUpdateSettings(
   token: string,
-  settings: AppSettings
+  settings: AppSettings,
 ): Promise<boolean> {
   const res = await fetch(`${url}/rest/v1/app_settings?id=eq.1`, {
-    method: 'PATCH',
+    method: "PATCH",
     headers: baseHeaders(token),
-    body: JSON.stringify(settings)
+    body: JSON.stringify(settings),
   });
   return res.ok;
 }
 
-export async function adminFetchAllChannels(token: string): Promise<RequiredChannelItem[]> {
-  const res = await fetch(`${url}/rest/v1/required_channels?select=*&order=created_at.asc`, {
-    headers: baseHeaders(token)
-  });
+export async function adminFetchAllChannels(
+  token: string,
+): Promise<RequiredChannelItem[]> {
+  const res = await fetch(
+    `${url}/rest/v1/required_channels?select=*&order=created_at.asc`,
+    {
+      headers: baseHeaders(token),
+    },
+  );
   if (!res.ok) return [];
   const data = await res.json();
   return Array.isArray(data) ? data : [];
@@ -242,12 +146,12 @@ export async function adminFetchAllChannels(token: string): Promise<RequiredChan
 
 export async function adminCreateChannel(
   token: string,
-  payload: Omit<RequiredChannelItem, 'id'>
+  payload: Omit<RequiredChannelItem, "id">,
 ): Promise<boolean> {
   const res = await fetch(`${url}/rest/v1/required_channels`, {
-    method: 'POST',
+    method: "POST",
     headers: baseHeaders(token),
-    body: JSON.stringify(payload)
+    body: JSON.stringify(payload),
   });
   return res.ok;
 }
@@ -255,28 +159,42 @@ export async function adminCreateChannel(
 export async function adminToggleChannel(
   token: string,
   id: string,
-  is_active: boolean
+  is_active: boolean,
 ): Promise<boolean> {
-  const res = await fetch(`${url}/rest/v1/required_channels?id=eq.${encodeURIComponent(id)}`, {
-    method: 'PATCH',
-    headers: baseHeaders(token),
-    body: JSON.stringify({ is_active })
-  });
+  const res = await fetch(
+    `${url}/rest/v1/required_channels?id=eq.${encodeURIComponent(id)}`,
+    {
+      method: "PATCH",
+      headers: baseHeaders(token),
+      body: JSON.stringify({ is_active }),
+    },
+  );
   return res.ok;
 }
 
-export async function adminDeleteChannel(token: string, id: string): Promise<boolean> {
-  const res = await fetch(`${url}/rest/v1/required_channels?id=eq.${encodeURIComponent(id)}`, {
-    method: 'DELETE',
-    headers: baseHeaders(token)
-  });
+export async function adminDeleteChannel(
+  token: string,
+  id: string,
+): Promise<boolean> {
+  const res = await fetch(
+    `${url}/rest/v1/required_channels?id=eq.${encodeURIComponent(id)}`,
+    {
+      method: "DELETE",
+      headers: baseHeaders(token),
+    },
+  );
   return res.ok;
 }
 
-export async function adminFetchAllTasks(token: string): Promise<SupabaseTaskItem[]> {
-  const res = await fetch(`${url}/rest/v1/tasks?select=*&order=created_at.desc`, {
-    headers: baseHeaders(token)
-  });
+export async function adminFetchAllTasks(
+  token: string,
+): Promise<SupabaseTaskItem[]> {
+  const res = await fetch(
+    `${url}/rest/v1/tasks?select=*&order=created_at.desc`,
+    {
+      headers: baseHeaders(token),
+    },
+  );
   if (!res.ok) return [];
   const data = await res.json();
   return Array.isArray(data) ? data : [];
@@ -284,12 +202,12 @@ export async function adminFetchAllTasks(token: string): Promise<SupabaseTaskIte
 
 export async function adminCreateTask(
   token: string,
-  payload: Omit<SupabaseTaskItem, 'id'>
+  payload: Omit<SupabaseTaskItem, "id">,
 ): Promise<boolean> {
   const res = await fetch(`${url}/rest/v1/tasks`, {
-    method: 'POST',
+    method: "POST",
     headers: baseHeaders(token),
-    body: JSON.stringify(payload)
+    body: JSON.stringify(payload),
   });
   return res.ok;
 }
@@ -297,52 +215,62 @@ export async function adminCreateTask(
 export async function adminToggleTask(
   token: string,
   id: string,
-  is_active: boolean
+  is_active: boolean,
 ): Promise<boolean> {
-  const res = await fetch(`${url}/rest/v1/tasks?id=eq.${encodeURIComponent(id)}`, {
-    method: 'PATCH',
-    headers: baseHeaders(token),
-    body: JSON.stringify({ is_active })
-  });
+  const res = await fetch(
+    `${url}/rest/v1/tasks?id=eq.${encodeURIComponent(id)}`,
+    {
+      method: "PATCH",
+      headers: baseHeaders(token),
+      body: JSON.stringify({ is_active }),
+    },
+  );
   return res.ok;
 }
 
-export async function adminDeleteTask(token: string, id: string): Promise<boolean> {
-  const res = await fetch(`${url}/rest/v1/tasks?id=eq.${encodeURIComponent(id)}`, {
-    method: 'DELETE',
-    headers: baseHeaders(token)
-  });
-  return res.ok;
-}
-
-export async function adminFetchAllWithdrawals(token: string): Promise<WithdrawalEntry[]> {
-  const res = await fetch(`${url}/rest/v1/withdrawals?select=*&order=created_at.desc&limit=200`, {
-    headers: baseHeaders(token)
-  });
-  if (!res.ok) return [];
-  const data = await res.json();
-  return Array.isArray(data) ? data : [];
-}
-
-export async function adminUpdateWithdrawalStatus(
+export async function adminDeleteTask(
   token: string,
   id: string,
-  status: 'Paid' | 'Rejected',
-  tx_hash?: string
 ): Promise<boolean> {
-  const res = await fetch(`${url}/rest/v1/withdrawals?id=eq.${encodeURIComponent(id)}`, {
-    method: 'PATCH',
-    headers: baseHeaders(token),
-    body: JSON.stringify({ status, tx_hash: tx_hash || null })
-  });
+  const res = await fetch(
+    `${url}/rest/v1/tasks?id=eq.${encodeURIComponent(id)}`,
+    {
+      method: "DELETE",
+      headers: baseHeaders(token),
+    },
+  );
   return res.ok;
 }
 
-export async function adminFetchAllUsers(token: string): Promise<LeaderboardUserRow[]> {
-  const res = await fetch(`${url}/rest/v1/users?select=*&order=balance.desc&limit=200`, {
-    headers: baseHeaders(token)
-  });
+export async function adminFetchAllWithdrawals(
+  token: string,
+): Promise<WithdrawalEntry[]> {
+  const res = await fetch(
+    `${url}/rest/v1/withdrawals?select=*&order=created_at.desc&limit=200`,
+    {
+      headers: baseHeaders(token),
+    },
+  );
   if (!res.ok) return [];
   const data = await res.json();
   return Array.isArray(data) ? data : [];
+}
+
+export async function adminFetchAllUsers(
+  token: string,
+): Promise<LeaderboardUserRow[]> {
+  const users: LeaderboardUserRow[] = [];
+  for (;;) {
+    const r = await fetch(
+      url +
+        "/rest/v1/users?select=telegram_id,username,balance,photo_url,blocked,total_earned,lifetime_ads,lifetime_direct_link_visits&order=telegram_id.asc&limit=500&offset=" +
+        users.length,
+      { headers: baseHeaders(token) },
+    );
+    if (!r.ok) break;
+    const page = await r.json();
+    users.push(...page);
+    if (page.length < 500) break;
+  }
+  return users;
 }

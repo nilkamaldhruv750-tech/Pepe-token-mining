@@ -1,14 +1,14 @@
-import React, { useEffect, useState } from 'react';
-import { X, ExternalLink, Sparkles } from 'lucide-react';
+import React, { useEffect, useState } from "react";
+import { X, ExternalLink, Sparkles } from "lucide-react";
 import {
   APP_CONFIG,
   getTelegramUserProfile,
   openExternalUrl,
-  triggerMonetagHighEcpmAd
-} from '../config/appConfig';
-import { FrogMinerCoin } from './FrogMinerCoin';
+  triggerMonetagHighEcpmAd,
+} from "../config/appConfig";
+import { FrogMinerCoin } from "./FrogMinerCoin";
 
-export type AdModalMode = 'watch_ad_1' | 'watch_ad_2';
+export type AdModalMode = "watch_ad_1" | "watch_ad_2";
 
 interface AdModalProps {
   isOpen: boolean;
@@ -29,60 +29,59 @@ export const AdSimulationModal: React.FC<AdModalProps> = ({
   directLinkReward,
   onClose,
   onSuccessAd1,
-  onSuccessAd2
+  onSuccessAd2,
 }) => {
-  const [status, setStatus] = useState<'idle' | 'loading' | 'countdown' | 'ready' | 'failed'>('idle');
-  const [secondsLeft, setSecondsLeft] = useState<number>(APP_CONFIG.directLinkVerifySeconds);
-  const [failMessage, setFailMessage] = useState('');
+  const [status, setStatus] = useState<
+    "idle" | "loading" | "countdown" | "ready" | "failed"
+  >("idle");
+  const [secondsLeft, setSecondsLeft] = useState<number>(
+    APP_CONFIG.directLinkVerifySeconds,
+  );
+  const [failMessage, setFailMessage] = useState("");
 
   useEffect(() => {
     if (!isOpen) {
-      setStatus('idle');
-      setFailMessage('');
+      setStatus("idle");
+      setFailMessage("");
       setSecondsLeft(APP_CONFIG.directLinkVerifySeconds);
       return;
     }
 
     const userId = getTelegramUserProfile().id;
 
-    if (mode === 'watch_ad_1') {
-      setStatus('loading');
-      void triggerMonetagHighEcpmAd(userId, 'watch_ad_1', 'interstitial').then((res) => {
-        if (res.shown) {
-          setStatus('ready');
-        } else {
-          setFailMessage(
-            res.viaSdk
-              ? 'Ad feed is temporarily empty or blocked. Please disable adblock and try again.'
-              : 'Monetag SDK is still loading. Please try again in a moment.'
-          );
-          setStatus('failed');
-        }
-      });
+    if (mode === "watch_ad_1") {
+      setStatus("loading");
+      void triggerMonetagHighEcpmAd(userId, "watch_ad_1", "interstitial").then(
+        (res) => {
+          if (res.shown) {
+            setStatus("ready");
+          } else {
+            setFailMessage(
+              res.viaSdk
+                ? "Ad feed is temporarily empty or blocked. Please disable adblock and try again."
+                : "Monetag SDK is still loading. Please try again in a moment.",
+            );
+            setStatus("failed");
+          }
+        },
+      );
     } else {
       // Watch Ad 2: Monetag Direct Link (Admin configured) or Monetag Pop fallback
-      if (directLinkUrl && directLinkUrl.trim()) {
+      if (directLinkUrl && directLinkUrl.trim().startsWith("https://")) {
         openExternalUrl(directLinkUrl.trim());
         setSecondsLeft(APP_CONFIG.directLinkVerifySeconds);
-        setStatus('countdown');
+        setStatus("countdown");
       } else {
-        setStatus('loading');
-        void triggerMonetagHighEcpmAd(userId, 'watch_ad_2_pop', 'pop').then((res) => {
-          if (res.shown) {
-            setStatus('ready');
-          } else {
-            setFailMessage('Popup ad could not open. Please allow popups and try again.');
-            setStatus('failed');
-          }
-        });
+        setFailMessage("Sponsor link is not configured yet.");
+        setStatus("failed");
       }
     }
   }, [isOpen, mode, directLinkUrl]);
 
   useEffect(() => {
-    if (status !== 'countdown') return;
+    if (status !== "countdown") return;
     if (secondsLeft <= 0) {
-      setStatus('ready');
+      setStatus("ready");
       return;
     }
     const timer = window.setTimeout(() => setSecondsLeft((s) => s - 1), 1000);
@@ -91,10 +90,10 @@ export const AdSimulationModal: React.FC<AdModalProps> = ({
 
   if (!isOpen) return null;
 
-  const rewardAmt = mode === 'watch_ad_1' ? adRewardAmount : directLinkReward;
+  const rewardAmt = mode === "watch_ad_1" ? adRewardAmount : directLinkReward;
 
   const handleCollect = () => {
-    if (mode === 'watch_ad_1') {
+    if (mode === "watch_ad_1") {
       onSuccessAd1();
     } else {
       onSuccessAd2();
@@ -111,7 +110,7 @@ export const AdSimulationModal: React.FC<AdModalProps> = ({
       <div className="w-full max-w-[360px] rounded-[24px] bg-[#281C10] border border-[#59401D] shadow-2xl p-5 text-[#FFF4D9] text-center space-y-4">
         <div className="flex items-center justify-between">
           <span className="px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-wider bg-[#1A120A] border border-[#59401D] text-[#FFDF18]">
-            {mode === 'watch_ad_1' ? 'Monetag Rewarded Ad' : 'Sponsored Visit'}
+            {mode === "watch_ad_1" ? "Monetag Rewarded Ad" : "Sponsored Visit"}
           </span>
           <button
             type="button"
@@ -129,32 +128,32 @@ export const AdSimulationModal: React.FC<AdModalProps> = ({
             className="text-lg font-black text-[#FFF4D9] mt-3"
             style={{ fontFamily: "'Nunito', sans-serif" }}
           >
-            {status === 'loading'
-              ? 'Loading Sponsor Ad...'
-              : status === 'countdown'
-              ? 'Verifying Visit...'
-              : status === 'ready'
-              ? 'Reward Unlocked!'
-              : 'Ad Unavailable'}
+            {status === "loading"
+              ? "Loading Sponsor Ad..."
+              : status === "countdown"
+                ? "Sponsor countdown"
+                : status === "ready"
+                  ? "Ready to collect"
+                  : "Ad Unavailable"}
           </h3>
           <p className="text-xs text-[#D5C4A4] mt-1 max-w-[260px]">
-            {status === 'loading'
-              ? 'Complete the sponsor ad to earn your PEPE reward.'
-              : status === 'countdown'
-              ? `Keep the sponsor page open for a few seconds to unlock +${rewardAmt} ${APP_CONFIG.pointLabel}.`
-              : status === 'ready'
-              ? `Tap below to collect +${rewardAmt} ${APP_CONFIG.pointLabel}.`
-              : failMessage}
+            {status === "loading"
+              ? "Complete the sponsor ad to earn your PEPE reward."
+              : status === "countdown"
+                ? `Keep the sponsor page open for a few seconds to unlock +${rewardAmt} ${APP_CONFIG.pointLabel}.`
+                : status === "ready"
+                  ? `Tap below to collect +${rewardAmt} ${APP_CONFIG.pointLabel}.`
+                  : failMessage}
           </p>
         </div>
 
-        {status === 'loading' && (
+        {status === "loading" && (
           <div className="rounded-2xl bg-[#1A120A] border border-[#59401D] py-3 px-4 text-xs font-bold text-[#FFDF18] animate-pulse">
             Connecting to ad network...
           </div>
         )}
 
-        {status === 'countdown' && (
+        {status === "countdown" && (
           <div className="space-y-2.5">
             <div className="rounded-2xl bg-[#1A120A] border border-[#59401D] py-3 px-4 text-sm font-black text-[#FFDF18] tabular-nums">
               Unlocks in {secondsLeft}s...
@@ -171,7 +170,7 @@ export const AdSimulationModal: React.FC<AdModalProps> = ({
           </div>
         )}
 
-        {status === 'ready' && (
+        {status === "ready" && (
           <button
             type="button"
             onClick={handleCollect}
@@ -182,7 +181,7 @@ export const AdSimulationModal: React.FC<AdModalProps> = ({
           </button>
         )}
 
-        {status === 'failed' && (
+        {status === "failed" && (
           <button
             type="button"
             onClick={onClose}

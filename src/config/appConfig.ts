@@ -1,20 +1,23 @@
 export const APP_CONFIG = {
-  appName: 'Pepe-token-mining',
-  pointLabel: 'PEPE',
-  tagline: 'DIG · INVITE · EARN PEPE',
-  monetagZoneId: '12468224',
+  appName: "Pepe-token-mining",
+  pointLabel: "PEPE",
+  tagline: "DIG · INVITE · EARN PEPE",
+  monetagZoneId: "12468224",
   supabase: {
-    url: 'https://wgbokfqhjnrpsmvgesxa.supabase.co',
-    anonKey: 'sb_publishable_6eiszX8GzUbLOd3ySvsqjQ_EasziQ25'
+    url: "https://wgbokfqhjnrpsmvgesxa.supabase.co",
+    anonKey: "sb_publishable_6eiszX8GzUbLOd3ySvsqjQ_EasziQ25",
   },
   splashDurationMs: 5000,
   adDurationSeconds: 4,
-  directLinkVerifySeconds: 5
+  directLinkVerifySeconds: 5,
 } as const;
 
-export type TabId = 'home' | 'tasks' | 'invite' | 'top' | 'wallet';
+export type TabId = "home" | "tasks" | "invite" | "top" | "wallet";
 
 export interface AppSettings {
+  referral_reward: number;
+  welcome_text: string;
+  welcome_photo: string;
   mining_session_reward: number;
   mining_session_hours: number;
   ad_reward_amount: number;
@@ -27,15 +30,18 @@ export interface AppSettings {
 }
 
 export const DEFAULT_APP_SETTINGS: AppSettings = {
+  referral_reward: 0,
+  welcome_text: "",
+  welcome_photo: "",
   mining_session_reward: 1000,
   mining_session_hours: 24,
   ad_reward_amount: 100,
   daily_ad_cap: 100,
-  direct_link_url: '',
+  direct_link_url: "",
   direct_link_reward: 150,
   daily_direct_link_cap: 20,
   min_withdrawal_amount: 50000,
-  required_lifetime_ads_for_withdrawal: 30
+  required_lifetime_ads_for_withdrawal: 30,
 };
 
 export interface RequiredChannelItem {
@@ -57,6 +63,8 @@ export interface SupabaseTaskItem {
 }
 
 export interface LeaderboardUserRow {
+  blocked?: boolean;
+  total_earned?: number;
   telegram_id: string;
   username: string;
   photo_url?: string | null;
@@ -75,7 +83,7 @@ export interface WithdrawalEntry {
   amount: number;
   bep20_address?: string;
   bep20Address?: string;
-  status: 'Pending' | 'Paid' | 'Rejected';
+  status: "Pending" | "Paid" | "Rejected";
   tx_hash?: string | null;
   txHash?: string;
   created_at?: string;
@@ -86,7 +94,7 @@ export interface ActivityEntry {
   id: string;
   telegram_id?: string;
   title: string;
-  category: 'mining' | 'ad' | 'direct_link' | 'task' | 'withdrawal';
+  category: "mining" | "ad" | "direct_link" | "task" | "withdrawal";
   amount: number;
   created_at: string;
 }
@@ -126,8 +134,13 @@ export interface TelegramProfile {
 }
 
 export function getTelegramUserProfile(): TelegramProfile {
-  if (typeof window === 'undefined') {
-    return { id: 'miner_ssr', name: 'Pepe Miner', photoUrl: '', isTelegram: false };
+  if (typeof window === "undefined") {
+    return {
+      id: "miner_ssr",
+      name: "Pepe Miner",
+      photoUrl: "",
+      isTelegram: false,
+    };
   }
   try {
     const tgUser = (
@@ -149,28 +162,37 @@ export function getTelegramUserProfile(): TelegramProfile {
     )?.Telegram?.WebApp?.initDataUnsafe?.user;
 
     if (tgUser?.id) {
-      const fullName = [tgUser.first_name, tgUser.last_name].filter(Boolean).join(' ').trim();
+      const fullName = [tgUser.first_name, tgUser.last_name]
+        .filter(Boolean)
+        .join(" ")
+        .trim();
       return {
         id: String(tgUser.id),
         name: fullName || tgUser.username || `Miner_${tgUser.id}`,
-        photoUrl: tgUser.photo_url || '',
-        isTelegram: true
+        photoUrl: tgUser.photo_url || "",
+        isTelegram: true,
       };
     }
   } catch {
     // Ignore outside Telegram
   }
 
-  let fallbackId = window.localStorage.getItem('pepe_miner_device_id');
+  let fallbackId = window.localStorage.getItem("pepe_miner_device_id");
   if (!fallbackId) {
     fallbackId = `miner_${Math.random().toString(36).slice(2, 10)}`;
-    window.localStorage.setItem('pepe_miner_device_id', fallbackId);
+    window.localStorage.setItem("pepe_miner_device_id", fallbackId);
   }
-  return { id: fallbackId, name: 'Pepe Miner', photoUrl: '', isTelegram: false };
+  return {
+    id: fallbackId,
+    name: "Pepe Miner",
+    photoUrl: "",
+    isTelegram: false,
+  };
 }
 
 export function openExternalUrl(url: string): void {
-  if (!url || typeof window === 'undefined') return;
+  if (!url || !/^https?:\/\//i.test(url) || typeof window === "undefined")
+    return;
   try {
     const tg = (
       window as unknown as {
@@ -183,7 +205,7 @@ export function openExternalUrl(url: string): void {
       }
     )?.Telegram?.WebApp;
 
-    if (url.includes('t.me/') && tg?.openTelegramLink) {
+    if (url.includes("t.me/") && tg?.openTelegramLink) {
       tg.openTelegramLink(url);
       return;
     }
@@ -194,56 +216,28 @@ export function openExternalUrl(url: string): void {
   } catch {
     // Fallback to window.open
   }
-  window.open(url, '_blank', 'noopener,noreferrer');
+  window.open(url, "_blank", "noopener,noreferrer");
 }
 
 // ============================================================================
 // MONETAG HIGH-eCPM SDK HELPERS (Zone 12468224)
 // ============================================================================
-type MonetagFn = (options?: string | Record<string, unknown>) => Promise<unknown>;
+type MonetagFn = (
+  options?: string | Record<string, unknown>,
+) => Promise<unknown>;
 
 function getMonetagSdk(): MonetagFn | null {
-  if (typeof window === 'undefined') return null;
-  const fn = (window as unknown as Record<string, unknown>)[`show_${APP_CONFIG.monetagZoneId}`];
-  return typeof fn === 'function' ? (fn as MonetagFn) : null;
-}
-
-export function preloadMonetagAd(ymid: string): void {
-  const sdk = getMonetagSdk();
-  if (!sdk) return;
-  try {
-    void sdk({ type: 'preload', ymid }).catch(() => {});
-  } catch {
-    // Ignore preload failures
-  }
-}
-
-let inAppInitialized = false;
-export function initMonetagInAppInterstitial(): void {
-  if (inAppInitialized) return;
-  const sdk = getMonetagSdk();
-  if (!sdk) return;
-  inAppInitialized = true;
-  try {
-    void sdk({
-      type: 'inApp',
-      inAppSettings: {
-        frequency: 2,
-        capping: 0.1,
-        interval: 45,
-        timeout: 6,
-        everyPage: false
-      }
-    }).catch(() => {});
-  } catch {
-    // Ignore in-app interstitial errors
-  }
+  if (typeof window === "undefined") return null;
+  const fn = (window as unknown as Record<string, unknown>)[
+    `show_${APP_CONFIG.monetagZoneId}`
+  ];
+  return typeof fn === "function" ? (fn as MonetagFn) : null;
 }
 
 export async function triggerMonetagHighEcpmAd(
   ymid: string,
   requestVar: string,
-  preferredFormat: 'interstitial' | 'pop' = 'interstitial'
+  preferredFormat: "interstitial" | "pop" = "interstitial",
 ): Promise<{ shown: boolean; viaSdk: boolean }> {
   const sdk = getMonetagSdk();
   if (!sdk) {
@@ -251,25 +245,14 @@ export async function triggerMonetagHighEcpmAd(
   }
 
   try {
-    if (preferredFormat === 'pop') {
-      await sdk({ type: 'pop', ymid, requestVar });
+    if (preferredFormat === "pop") {
+      await sdk({ type: "pop", ymid, requestVar });
       return { shown: true, viaSdk: true };
     }
     // Primary: Rewarded Interstitial
     await sdk({ ymid, requestVar });
-    preloadMonetagAd(ymid);
     return { shown: true, viaSdk: true };
   } catch {
-    // Fallback: Try Rewarded Popup for higher fill & eCPM
-    if (preferredFormat === 'interstitial') {
-      try {
-        await sdk({ type: 'pop', ymid, requestVar: `${requestVar}_pop` });
-        preloadMonetagAd(ymid);
-        return { shown: true, viaSdk: true };
-      } catch {
-        return { shown: false, viaSdk: true };
-      }
-    }
     return { shown: false, viaSdk: true };
   }
 }
@@ -280,12 +263,13 @@ export async function triggerMonetagHighEcpmAd(
 let sharedAudioContext: AudioContext | null = null;
 
 function getSharedAudioContext(): AudioContext | null {
-  if (typeof window === 'undefined') return null;
+  if (typeof window === "undefined") return null;
   const AudioCtx =
     window.AudioContext ||
-    (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    (window as unknown as { webkitAudioContext?: typeof AudioContext })
+      .webkitAudioContext;
   if (!AudioCtx) return null;
-  if (!sharedAudioContext || sharedAudioContext.state === 'closed') {
+  if (!sharedAudioContext || sharedAudioContext.state === "closed") {
     sharedAudioContext = new AudioCtx();
   }
   return sharedAudioContext;
@@ -300,12 +284,12 @@ export function playPepeRewardSound(): void {
       const notes = [
         { freq: 987.77, delay: 0, dur: 0.24, vol: 0.18 },
         { freq: 1318.51, delay: 0.075, dur: 0.28, vol: 0.22 },
-        { freq: 1661.22, delay: 0.15, dur: 0.36, vol: 0.16 }
+        { freq: 1661.22, delay: 0.15, dur: 0.36, vol: 0.16 },
       ];
       notes.forEach(({ freq, delay, dur, vol }) => {
         const osc = ctx.createOscillator();
         const gain = ctx.createGain();
-        osc.type = 'triangle';
+        osc.type = "triangle";
         osc.frequency.setValueAtTime(freq, now + delay);
         gain.gain.setValueAtTime(0.001, now + delay);
         gain.gain.exponentialRampToValueAtTime(vol, now + delay + 0.018);
@@ -316,8 +300,11 @@ export function playPepeRewardSound(): void {
         osc.stop(now + delay + dur + 0.02);
       });
     };
-    if (ctx.state === 'suspended') {
-      void ctx.resume().then(triggerNotes).catch(() => {});
+    if (ctx.state === "suspended") {
+      void ctx
+        .resume()
+        .then(triggerNotes)
+        .catch(() => {});
     } else {
       triggerNotes();
     }
@@ -332,12 +319,19 @@ export function getCurrentUtcDayString(now = Date.now()): string {
 
 export function getNextUtcMidnightIso(now = Date.now()): string {
   const d = new Date(now);
-  const next = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + 1, 0, 0, 0);
-  return new Date(next).toISOString().slice(11, 16) + ' UTC';
+  const next = Date.UTC(
+    d.getUTCFullYear(),
+    d.getUTCMonth(),
+    d.getUTCDate() + 1,
+    0,
+    0,
+    0,
+  );
+  return new Date(next).toISOString().slice(11, 16) + " UTC";
 }
 
 export function formatPoints(value: number): string {
-  return Math.max(0, Math.floor(value)).toLocaleString('en-US');
+  return Math.max(0, Math.floor(value)).toLocaleString("en-US");
 }
 
 export function formatCountdown(msRemaining: number): string {
@@ -345,7 +339,9 @@ export function formatCountdown(msRemaining: number): string {
   const hours = Math.floor(totalSeconds / 3600);
   const minutes = Math.floor((totalSeconds % 3600) / 60);
   const seconds = totalSeconds % 60;
-  return [hours, minutes, seconds].map((n) => String(n).padStart(2, '0')).join(':');
+  return [hours, minutes, seconds]
+    .map((n) => String(n).padStart(2, "0"))
+    .join(":");
 }
 
 export function isValidBep20Address(addr: string): boolean {
@@ -357,8 +353,11 @@ export function shortenAddress(addr: string): string {
   return `${addr.slice(0, 6)}...${addr.slice(-4)}`;
 }
 
-export function createUuidOrId(prefix = 'id'): string {
-  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+export function createUuidOrId(prefix = "id"): string {
+  if (
+    typeof crypto !== "undefined" &&
+    typeof crypto.randomUUID === "function"
+  ) {
     return crypto.randomUUID();
   }
   return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;

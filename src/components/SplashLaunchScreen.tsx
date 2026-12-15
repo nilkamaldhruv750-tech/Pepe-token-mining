@@ -36,7 +36,7 @@ export const SplashLaunchScreen: React.FC<{ onFinish: () => void }> = ({ onFinis
     progress < 35
       ? 'Starting PEPE Mining Engine...'
       : progress < 75
-      ? 'Syncing BNB Smart Chain (BEP20)...'
+      ? 'Loading mining session...'
       : 'Checking Telegram Membership...';
 
   return (
