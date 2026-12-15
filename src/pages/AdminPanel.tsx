@@ -297,7 +297,7 @@ export const AdminPanel: React.FC = () => {
       const result = await api({ ...payload }, session.access_token);
       showToast(result.message);
       report(result.message);
-      if (!["connect","checkBot","testWelcome"].includes((payload as any).admin))
+      if (!["connect","checkBot","testWelcome","checkReferral"].includes((payload as any).admin))
         await loadAllAdminData(session.access_token);
     } catch (e: any) {
       report(e.message);
@@ -530,6 +530,10 @@ export const AdminPanel: React.FC = () => {
                 const id=window.prompt("Your own numeric Telegram ID. This sends one saved welcome message.");
                 if(id?.trim() && confirm("Send one Telegram welcome message to "+id.trim()+"?")) void manage({admin:"testWelcome",id:id.trim()})
               }}>Test Welcome</button>
+              <button type="button" disabled={sending} className="block text-[#FFDF18] underline" onClick={()=>{
+                const id=window.prompt("Enter the invited friend's Telegram ID from Users");
+                if(id?.trim())void manage({admin:"checkReferral",id:id.trim()})
+              }}>Check Referral</button>
               <p className="text-xs whitespace-pre-wrap break-words" role="status">{sending?"Checking…":progress}</p>
             </section>
             <h2 className="font-bold">

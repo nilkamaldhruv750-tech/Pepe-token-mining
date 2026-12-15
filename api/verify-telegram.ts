@@ -149,6 +149,8 @@ export default async function handler(req: any, res: any) {
     const b = req.body || {};
     const rpc = (who: string, op: string, arg: object) =>
       db("/rest/v1/rpc/pepe_action", { who, op, arg });
+    const refFlow = (who:string,step:string,payload:object) =>
+      db("/rest/v1/rpc/pepe_ref_flow",{who,step,payload});
     const settings = async () => (await read("app_settings?id=eq.1"))[0];
     const welcome = async (id: string, ref?: string) => {
       const s = (await settings()) || {};
@@ -170,6 +172,10 @@ export default async function handler(req: any, res: any) {
         const id = String(m.chat.id);
         if (!(await read("users?select=blocked&telegram_id=eq." + id))[0]?.blocked) {
           const ref = m.text.trim().match(/^\/start(?:@\w+)?\s+ref_([1-9]\d{0,15})$/)?.[1];
+          if(ref && ref!==id) {
+            try { await refFlow(id,"start",{ref}); }
+            catch { console.warn("[PEPE] Referral capture failed. Check Referral.sql"); }
+          }
           const delivered = await welcome(id, ref);
           console.info("[PEPE] Welcome",delivered);
         }
@@ -185,6 +191,23 @@ export default async function handler(req: any, res: any) {
       const me = await db("/auth/v1/user", undefined, "GET", token);
       if (!me.id || !(await read("pepe_admins?uid=eq." + me.id)).length)
         return fail("Admin access required", 403);
+      if (b.admin==="checkReferral"){
+        const target=String(b.id||"").trim();
+        if(!/^[1-9]\\d{0,15}$/.test(target))return fail("Enter the friend's numeric Telegram ID.");
+        const [u,e,a]=await Promise.all([
+          read("users?select=sponsor,created_at,blocked&telegram_id=eq."+target),
+          read("pepe_ref_events?invitee=eq."+target),
+          read("activity_history?select=telegram_id,amount,created_at&category=eq.referral&id=eq.ref-"+target)
+        ]);
+        const details=[
+          u[0]?"Account created: "+u[0].created_at:"No verified account yet.",
+          e[0]?"Invite from: "+e[0].inviter:"No saved start record (older invitations have no start log).",
+          a[0]?"Credited: "+a[0].amount+" PEPE to "+a[0].telegram_id:"No referral credit found.",
+          "Delivery: "+(e[0]?.delivery==="text"?"Telegram accepted":e[0]?.delivery||"No delivery log")
+        ];
+        if(u[0]&&!u[0].sponsor&&!a[0])details.push("Account exists without a sponsor. Reopening will not award a referral.");
+        return res.json({ok:true,message:details.join("\\n")});
+      }
       if (["checkBot","connect","testWelcome"].includes(b.admin)) {
         const account = await tg("getMe",{});
         if (!account.ok) return fail("Telegram getMe failed (" + account.error_code + "). Check TELEGRAM_BOT_TOKEN in Production and redeploy.");
@@ -327,8 +350,13 @@ export default async function handler(req: any, res: any) {
       );
       if (results.some((c) => !c.joined))
         return res.json({ ok: true, allJoined: false, channels, results });
-      const a = await rpc(id, "open", user);
-      if (a.notice) console.info("[PEPE] Referral",await send(a.notice.id,a.notice.text));
+      const a = await refFlow(id,"open",user);
+      if (a.notice) {
+        const status=await send(a.notice.id,a.notice.text);
+        console.info("[PEPE] Referral",status);
+        try {await refFlow(id,"delivery",{status});}
+        catch {console.warn("[PEPE] Referral status unavailable");}
+      }
     }
     if (op === "top") {
       const rows = await read(
