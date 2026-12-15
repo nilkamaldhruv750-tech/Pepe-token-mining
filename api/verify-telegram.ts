@@ -1,8 +1,8 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
-const bot = process.env.TELEGRAM_BOT_TOKEN || "";
-const secret = process.env.SUPABASE_SERVICE_ROLE_KEY || "";
+const bot = (process.env.TELEGRAM_BOT_TOKEN || "").trim();
+const secret = (process.env.SUPABASE_SERVICE_ROLE_KEY || "").trim();
 const url =
-  process.env.SUPABASE_URL || "https://wgbokfqhjnrpsmvgesxa.supabase.co";
+  process.env.SUPABASE_URL?.trim().replace(/\/+$/, "").replace(/\/rest\/v1$/, "") || "https://wgbokfqhjnrpsmvgesxa.supabase.co";
 const domain =
   process.env.VERCEL_PROJECT_PRODUCTION_URL || "pepe-token-mining.vercel.app";
 const link = "https://t.me/Pepetokenmining_bot/Pepemining";
@@ -40,6 +40,7 @@ export function identity(raw: string) {
     ref: data.get("start_param")?.match(/^ref_(\d+)$/)?.[1],
   };
 }
+class ServiceError extends Error {}
 async function db(
   path: string,
   body?: unknown,
@@ -52,24 +53,53 @@ async function db(
   };
   if (access || secret.startsWith("ey"))
     headers.Authorization = "Bearer " + (access || secret);
-  const r = await fetch(url + path, {
-    method,
-    headers,
-    body: body ? JSON.stringify(body) : undefined,
-    signal: AbortSignal.timeout(9000),
-  });
-  if (!r.ok) throw Error("Database request failed");
-  return r.status === 204 ? null : r.json();
+  const table = path.split("?")[0].split("/").pop() || "database";
+  const step = table === "pepe_action" ? "rpc-" + (body as any).op : table;
+  if (!/^https:\/\/[a-zA-Z0-9.-]+$/.test(url))
+    throw new ServiceError("DB-URL: Check SUPABASE_URL in Vercel.");
+  if (/^sb_publishable_/.test(secret))
+    throw new ServiceError("DB-KEY: Use the Supabase server secret in Vercel.");
+  let r: Response;
+  try {
+    r = await fetch(url + path, {
+      method, headers, redirect:"error",
+      body: body ? JSON.stringify(body) : undefined,
+      signal: AbortSignal.timeout(9000),
+    });
+  } catch {
+    throw new ServiceError("DB-NET / "+step+": Check project URL and availability.");
+  }
+  if (!r.ok) {
+    const data=await r.json().catch(()=>null);
+    const code=typeof data?.code==="string" && /^(PGRST[0-9]{3}|[A-Z0-9]{5})$/.test(data.code)?data.code:"HTTP";
+    let hint="Check the database request.";
+    if (r.status===401) hint=access?"Sign in again.":"Check the server key and project URL.";
+    else if(code==="42501"||r.status===403) hint="Check database role and grants.";
+    else if(["42703","42P01","PGRST202","PGRST204","PGRST205","42883"].includes(code))hint="Check the updated SQL schema and API cache.";
+    else if(code==="P0002")hint="Required record missing. Check settings and account.";
+    else if(code==="P0001")hint="Action unavailable. Refresh before retrying.";
+    throw new ServiceError("DB-"+r.status+" / "+step+" / "+code+". "+hint);
+  }
+  if(r.status===204)return null;
+  return r.json().catch(()=>{throw new ServiceError("DB-RESPONSE / "+step)});
 }
 const read = (q: string) => db("/rest/v1/" + q);
 async function tg(method: string, params: object) {
+  try {
   const r = await fetch("https://api.telegram.org/bot" + bot + "/" + method, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(params),
     signal: AbortSignal.timeout(7000),
   });
-  return await r.json();
+  const result=await r.json();
+  if(method==="getChatMember"&&!result.ok)
+    throw new ServiceError("TG-MEMBER / "+r.status+": Check bot access and channel ID.");
+  return result;
+  } catch(e) {
+    if(e instanceof ServiceError)throw e;
+    throw new ServiceError("TG-NET: Telegram request failed.");
+  }
 }
 async function send(chat_id: string, text: string, photo?: string) {
   const base = {
@@ -318,10 +348,9 @@ export default async function handler(req: any, res: any) {
       change: a.change,
       ...extra,
     });
-  } catch {
-    return fail(
-      "Request failed. Refresh and check your settings or eligibility.",
-      409,
-    );
+  } catch (error) {
+    const message=error instanceof ServiceError?error.message:"APP-RESPONSE: Unexpected response. Reopen Telegram.";
+    console.error("[PEPE]",message);
+    return fail(message,409);
   }
 }
