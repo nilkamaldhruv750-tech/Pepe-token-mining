@@ -2,7 +2,7 @@ export const APP_CONFIG = {
   appName: "Pepe-token-mining",
   pointLabel: "PEPE",
   tagline: "DIG · INVITE · EARN PEPE",
-  monetagZoneId: "12468224",
+  adZoneId: "12468224",
   supabase: {
     url: "https://wgbokfqhjnrpsmvgesxa.supabase.co",
     anonKey: "sb_publishable_6eiszX8GzUbLOd3ySvsqjQ_EasziQ25",
@@ -220,26 +220,26 @@ export function openExternalUrl(url: string): void {
 }
 
 // ============================================================================
-// MONETAG HIGH-eCPM SDK HELPERS (Zone 12468224)
+// AD SDK HELPERS (Zone 12468224)
 // ============================================================================
-type MonetagFn = (
+type AdSdkFn = (
   options?: string | Record<string, unknown>,
 ) => Promise<unknown>;
 
-function getMonetagSdk(): MonetagFn | null {
+function getAdSdk(): AdSdkFn | null {
   if (typeof window === "undefined") return null;
   const fn = (window as unknown as Record<string, unknown>)[
-    `show_${APP_CONFIG.monetagZoneId}`
+    `show_${APP_CONFIG.adZoneId}`
   ];
-  return typeof fn === "function" ? (fn as MonetagFn) : null;
+  return typeof fn === "function" ? (fn as AdSdkFn) : null;
 }
 
-export async function triggerMonetagHighEcpmAd(
+export async function showRewardAd(
   ymid: string,
   requestVar: string,
   preferredFormat: "interstitial" | "pop" = "interstitial",
 ): Promise<{ shown: boolean; viaSdk: boolean }> {
-  const sdk = getMonetagSdk();
+  const sdk = getAdSdk();
   if (!sdk) {
     return { shown: false, viaSdk: false };
   }

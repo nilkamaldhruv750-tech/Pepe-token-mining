@@ -101,11 +101,11 @@ async function tg(method: string, params: object) {
     throw new ServiceError("TG-NET: Telegram request failed.");
   }
 }
-async function send(chat_id: string, text: string, photo?: string) {
+async function send(chat_id: string, text: string, photo?: string, launchUrl = link) {
   const base = {
     chat_id,
     reply_markup: {
-      inline_keyboard: [[{ text: "🐸 Open PEPE Mining", url: link }]],
+      inline_keyboard: [[{ text: "🐸 Open PEPE Mining", url: launchUrl }]],
     },
   };
   try {
@@ -147,12 +147,13 @@ export default async function handler(req: any, res: any) {
     const rpc = (who: string, op: string, arg: object) =>
       db("/rest/v1/rpc/pepe_action", { who, op, arg });
     const settings = async () => (await read("app_settings?id=eq.1"))[0];
-    const welcome = async (id: string) => {
+    const welcome = async (id: string, ref?: string) => {
       const s = await settings();
       return send(
         id,
-        s.welcome_text,
+        s.welcome_text?.trim() || "🐸 Welcome to PEPE Mining! Tap below to open the Mini App.",
         s.welcome_photo || "https://" + domain + "/welcome.png",
+        ref && ref !== id ? link + "?startapp=ref_" + ref : link,
       );
     };
     if (req.headers["x-telegram-bot-api-secret-token"]) {
@@ -164,10 +165,11 @@ export default async function handler(req: any, res: any) {
         /^\/start(?:@\w+)?(?:\s|$)/.test(m.text || "")
       ) {
         const id = String(m.chat.id);
-        if (
-          !(await read("users?select=blocked&telegram_id=eq." + id))[0]?.blocked
-        )
-          await welcome(id);
+        if (!(await read("users?select=blocked&telegram_id=eq." + id))[0]?.blocked) {
+          const ref = m.text.trim().match(/^\/start(?:@\w+)?\s+ref_([1-9]\d{0,15})$/)?.[1];
+          const delivered = await welcome(id, ref);
+          if (delivered === "failed") console.warn("Welcome delivery failed");
+        }
       }
       return res.json({ ok: true });
     }

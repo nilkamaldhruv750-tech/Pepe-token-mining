@@ -4,7 +4,7 @@ import {
   APP_CONFIG,
   getTelegramUserProfile,
   openExternalUrl,
-  triggerMonetagHighEcpmAd,
+  showRewardAd,
 } from "../config/appConfig";
 import { FrogMinerCoin } from "./FrogMinerCoin";
 
@@ -51,7 +51,7 @@ export const AdSimulationModal: React.FC<AdModalProps> = ({
 
     if (mode === "watch_ad_1") {
       setStatus("loading");
-      void triggerMonetagHighEcpmAd(userId, "watch_ad_1", "interstitial").then(
+      void showRewardAd(userId, "watch_ad_1", "interstitial").then(
         (res) => {
           if (res.shown) {
             setStatus("ready");
@@ -59,14 +59,14 @@ export const AdSimulationModal: React.FC<AdModalProps> = ({
             setFailMessage(
               res.viaSdk
                 ? "Ad feed is temporarily empty or blocked. Please disable adblock and try again."
-                : "Monetag SDK is still loading. Please try again in a moment.",
+                : "The ad is still loading. Please try again in a moment.",
             );
             setStatus("failed");
           }
         },
       );
     } else {
-      // Watch Ad 2: Monetag Direct Link (Admin configured) or Monetag Pop fallback
+      // Watch Ad 2 opens the configured link only.
       if (directLinkUrl && directLinkUrl.trim().startsWith("https://")) {
         openExternalUrl(directLinkUrl.trim());
         setSecondsLeft(APP_CONFIG.directLinkVerifySeconds);
@@ -110,7 +110,7 @@ export const AdSimulationModal: React.FC<AdModalProps> = ({
       <div className="w-full max-w-[360px] rounded-[24px] bg-[#281C10] border border-[#59401D] shadow-2xl p-5 text-[#FFF4D9] text-center space-y-4">
         <div className="flex items-center justify-between">
           <span className="px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-wider bg-[#1A120A] border border-[#59401D] text-[#FFDF18]">
-            {mode === "watch_ad_1" ? "Monetag Rewarded Ad" : "Sponsored Visit"}
+            {mode === "watch_ad_1" ? "Rewarded Ad" : "Sponsored Visit"}
           </span>
           <button
             type="button"

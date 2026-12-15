@@ -42,7 +42,7 @@ import {
   getCurrentUtcDayString,
   getNextUtcMidnightIso,
   openExternalUrl,
-  triggerMonetagHighEcpmAd,
+  showRewardAd,
   playPepeRewardSound,
   formatPoints,
   formatCountdown,
@@ -294,7 +294,7 @@ const HomeScreen: React.FC = () => {
         </div>
       </section>
 
-      {/* Watch Ad 1 (Monetag Rewarded Interstitial) */}
+      {/* Watch Ad 1 (Rewarded Interstitial) */}
       <section className="grid gap-4">
         <button
           type="button"
@@ -307,7 +307,7 @@ const HomeScreen: React.FC = () => {
           {APP_CONFIG.pointLabel}
         </button>
 
-        {/* Watch Ad 2 (Monetag Direct Link) */}
+        {/* Watch Ad 2 (Direct Link) */}
         <button
           type="button"
           onClick={openAd2Modal}
@@ -340,8 +340,6 @@ const HomeScreen: React.FC = () => {
 const TasksScreen: React.FC = () => {
   const {
     state,
-    settings,
-    openAd1Modal,
     liveTasks,
     tasksLoading,
     refreshLiveTasks,
@@ -439,31 +437,6 @@ const TasksScreen: React.FC = () => {
         )}
       </section>
 
-      {/* Featured Monetag Sponsored Ad Row */}
-      <section className="rounded-[22px] bg-[#281C10] border border-[#59401D] p-4 flex items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <div className="w-11 h-11 rounded-2xl bg-[#1A120A] border border-[#59401D] flex items-center justify-center text-[#FFDF18]">
-            <Play className="w-5 h-5 fill-current" />
-          </div>
-          <div>
-            <div className="text-sm font-black text-[#FFF4D9]">
-              Sponsored Ad
-            </div>
-            <div className="text-xs text-[#D5C4A4]">
-              +{formatPoints(settings.ad_reward_amount)} {APP_CONFIG.pointLabel}{" "}
-              · {Math.max(0, settings.daily_ad_cap - state.todayAds)} left today
-            </div>
-          </div>
-        </div>
-        <button
-          type="button"
-          onClick={openAd1Modal}
-          className="btn-gold-3d min-h-[42px] px-4 rounded-xl text-xs font-black"
-        >
-          Watch
-        </button>
-      </section>
-
       {/* Live Tasks List */}
       <section className="space-y-2.5">
         {tasksLoading ? (
@@ -551,7 +524,7 @@ const InviteScreen: React.FC = () => {
   const [copied, setCopied] = useState(false);
 
   const inviteUrl =
-    "https://t.me/Pepetokenmining_bot/Pepemining?startapp=ref_" +
+    "https://t.me/Pepetokenmining_bot?start=ref_" +
     state.referralCode;
   const handleCopyCode = async () => {
     try {
@@ -567,7 +540,7 @@ const InviteScreen: React.FC = () => {
       "https://t.me/share/url?url=" +
       encodeURIComponent(inviteUrl) +
       "&text=" +
-      encodeURIComponent("🐸 Mine PEPE with me!");
+      encodeURIComponent("🐸 Join PEPE Mining! Tap Start, then Open PEPE Mining.");
     const tg = (window as any).Telegram?.WebApp;
     if (tg?.openTelegramLink) tg.openTelegramLink(share);
     else openExternalUrl(share);
@@ -591,16 +564,16 @@ const InviteScreen: React.FC = () => {
         <div className="rounded-2xl bg-[#1A120A] border border-[#59401D] p-3.5 flex items-center justify-between gap-2">
           <div className="text-left">
             <div className="text-[10px] font-bold uppercase text-[#D5C4A4]">
-              Your Code
+              Your referral link
             </div>
-            <div className="text-base font-black text-[#FFDF18] tracking-wider">
-              {state.referralCode}
+            <div className="text-xs font-bold text-[#FFDF18] break-all select-all">
+              {inviteUrl}
             </div>
           </div>
           <button
             type="button"
             onClick={handleCopyCode}
-            className="min-h-[42px] px-3.5 rounded-xl bg-[#281C10] border border-[#59401D] text-xs font-black text-[#FFF4D9] flex items-center gap-1.5"
+            className="shrink-0 min-h-[42px] px-3.5 rounded-xl bg-[#281C10] border border-[#59401D] text-xs font-black text-[#FFF4D9] flex items-center gap-1.5"
           >
             {copied ? (
               <Check className="w-4 h-4 text-[#FFDF18]" />
@@ -1081,7 +1054,7 @@ const WalletScreen: React.FC = () => {
                     </div>
                     <div className="min-w-0">
                       <div className="font-bold text-[#FFF4D9] truncate">
-                        {act.title}
+                        {act.category === "ad" ? "Watch Ad 1" : act.title}
                       </div>
                       <div className="text-[10px] text-[#D5C4A4]">
                         {new Date(act.created_at).toLocaleString()}
@@ -1348,7 +1321,7 @@ export const UserMiniApp: React.FC = () => {
     try {
       if (prepare && !(await call("ticket", key))) return false;
       if (op === "mining") {
-        const r = await triggerMonetagHighEcpmAd(
+        const r = await showRewardAd(
           state.referralCode,
           "mining_claim",
         );
@@ -1387,7 +1360,7 @@ export const UserMiniApp: React.FC = () => {
     if (t.url) openExternalUrl(t.url);
     else if (
       t.task_type === "sponsored_ad" &&
-      !(await triggerMonetagHighEcpmAd(state.referralCode, "sponsored")).shown
+      !(await showRewardAd(state.referralCode, "sponsored")).shown
     ) {
       showToast("Ad unavailable");
       return;

@@ -526,7 +526,7 @@ export const AdminPanel: React.FC = () => {
             </button>
             <div className="text-xs">{progress}</div>
             <h2 className="font-bold">
-              Mining, Monetag Direct Link & Payout Controls
+              Mining, Direct Link & Payout Controls
             </h2>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
@@ -566,7 +566,7 @@ export const AdminPanel: React.FC = () => {
 
               <label className="space-y-1">
                 <span className="font-bold text-[#D5C4A4]">
-                  Watch Ad 1 Reward (Monetag SDK)
+                  Watch Ad 1 Reward
                 </span>
                 <input
                   type="number"
@@ -600,7 +600,7 @@ export const AdminPanel: React.FC = () => {
 
               <label className="space-y-1 sm:col-span-2">
                 <span className="font-bold text-[#FFDF18]">
-                  Watch Ad 2 — Monetag Direct Link URL
+                  Watch Ad 2 — Direct Link URL
                 </span>
                 <input
                   type="url"
