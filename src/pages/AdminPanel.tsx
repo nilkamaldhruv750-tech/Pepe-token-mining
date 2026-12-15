@@ -297,7 +297,7 @@ export const AdminPanel: React.FC = () => {
       const result = await api({ ...payload }, session.access_token);
       showToast(result.message);
       report(result.message);
-      if ((payload as any).admin !== "connect")
+      if (!["connect","checkBot","testWelcome"].includes((payload as any).admin))
         await loadAllAdminData(session.access_token);
     } catch (e: any) {
       report(e.message);
@@ -524,7 +524,14 @@ export const AdminPanel: React.FC = () => {
             >
               Connect Telegram /start
             </button>
-            <div className="text-xs">{progress}</div>
+            <section className="rounded-xl border border-[#59401D] bg-[#1A120A] p-4 space-y-3">
+              <button type="button" disabled={sending} className="rounded-xl bg-[#FFDF18] text-black font-bold px-4 py-2" onClick={()=>void manage({admin:"checkBot"})}>Check Bot</button>
+              <button type="button" disabled={sending} className="ml-3 text-[#FFDF18] underline" onClick={()=>{
+                const id=window.prompt("Your own numeric Telegram ID. This sends one saved welcome message.");
+                if(id?.trim() && confirm("Send one Telegram welcome message to "+id.trim()+"?")) void manage({admin:"testWelcome",id:id.trim()})
+              }}>Test Welcome</button>
+              <p className="text-xs whitespace-pre-wrap break-words" role="status">{sending?"Checking…":progress}</p>
+            </section>
             <h2 className="font-bold">
               Mining, Direct Link & Payout Controls
             </h2>

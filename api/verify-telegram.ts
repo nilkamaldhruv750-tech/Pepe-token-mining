@@ -5,6 +5,7 @@ const url =
   process.env.SUPABASE_URL?.trim().replace(/\/+$/, "").replace(/\/rest\/v1$/, "") || "https://wgbokfqhjnrpsmvgesxa.supabase.co";
 const domain =
   process.env.VERCEL_PROJECT_PRODUCTION_URL || "pepe-token-mining.vercel.app";
+const endpoint = "https://" + domain + "/api/verify-telegram";
 const link = "https://t.me/Pepetokenmining_bot/Pepemining";
 const hook = createHmac("sha256", bot).update("pepe-webhook-v1").digest("hex");
 function equal(a: string, b: string) {
@@ -93,6 +94,8 @@ async function tg(method: string, params: object) {
     signal: AbortSignal.timeout(7000),
   });
   const result=await r.json();
+  if (!result.ok) console.warn("[PEPE] Telegram", method, result.error_code || r.status);
+
   if(method==="getChatMember"&&!result.ok)
     throw new ServiceError("TG-MEMBER / "+r.status+": Check bot access and channel ID.");
   return result;
@@ -109,7 +112,7 @@ async function send(chat_id: string, text: string, photo?: string, launchUrl = l
     },
   };
   try {
-    if (photo && /^https:\/\//i.test(photo)) {
+    if (photo && text.length <= 1024 && /^https:\/\//i.test(photo)) {
       const result = await tg("sendPhoto", { ...base, photo, caption: text });
       if (result.ok) return "photo";
       if (result.error_code !== 400) return "failed";
@@ -148,7 +151,7 @@ export default async function handler(req: any, res: any) {
       db("/rest/v1/rpc/pepe_action", { who, op, arg });
     const settings = async () => (await read("app_settings?id=eq.1"))[0];
     const welcome = async (id: string, ref?: string) => {
-      const s = await settings();
+      const s = (await settings()) || {};
       return send(
         id,
         s.welcome_text?.trim() || "🐸 Welcome to PEPE Mining! Tap below to open the Mini App.",
@@ -168,7 +171,7 @@ export default async function handler(req: any, res: any) {
         if (!(await read("users?select=blocked&telegram_id=eq." + id))[0]?.blocked) {
           const ref = m.text.trim().match(/^\/start(?:@\w+)?\s+ref_([1-9]\d{0,15})$/)?.[1];
           const delivered = await welcome(id, ref);
-          if (delivered === "failed") console.warn("Welcome delivery failed");
+          console.info("[PEPE] Welcome",delivered);
         }
       }
       return res.json({ ok: true });
@@ -182,9 +185,38 @@ export default async function handler(req: any, res: any) {
       const me = await db("/auth/v1/user", undefined, "GET", token);
       if (!me.id || !(await read("pepe_admins?uid=eq." + me.id)).length)
         return fail("Admin access required", 403);
-      if (b.admin === "connect") {
+      if (["checkBot","connect","testWelcome"].includes(b.admin)) {
+        const account = await tg("getMe",{});
+        if (!account.ok) return fail("Telegram getMe failed (" + account.error_code + "). Check TELEGRAM_BOT_TOKEN in Production and redeploy.");
+        if (account.result?.username?.toLowerCase() !== "pepetokenmining_bot")
+          return fail("Wrong bot token. Expected @Pepetokenmining_bot. Check Vercel Production.");
+        if (b.admin === "checkBot") {
+          const info = await tg("getWebhookInfo",{});
+          if (!info.ok) return fail("Cannot read Telegram webhook (" + info.error_code + ").");
+          const h = info.result;
+          const state = !h.url ? "Not connected" : h.url !== endpoint ? "Different webhook" :
+            h.allowed_updates?.length && !h.allowed_updates.includes("message") ? "Messages disabled" : "URL matches";
+          const lines = ["@Pepetokenmining_bot • Token OK", "Webhook: "+state,
+            "Expected: "+endpoint,"Pending: "+(h.pending_update_count||0)];
+          if (state !== "URL matches") lines.push("Use Connect Telegram /start only if this project should handle the bot.");
+          if (h.last_error_date) {
+            const reason=String(h.last_error_message||"");
+            const code=reason.match(/\b[45]\d{2}\b/)?.[0];
+            const hint=code==="403"?"Check webhook secret or deployment protection.":code==="401"?"Check Vercel deployment protection.":code==="404"?"Check the API file and deployment.":code==="409"?"Check Vercel logs for a database error.":/timeout|timed out/i.test(reason)?"Connection timeout.":"Check Vercel function logs.";
+            lines.push("Last error (may be old): "+new Date(h.last_error_date*1000).toISOString()+" "+(code||"")+" "+hint);
+          }
+          return res.json({ok:true,message:lines.join("\n")});
+        }
+        if (b.admin === "testWelcome") {
+          const id=String(b.id||"").trim();
+          if (!/^[1-9]\d{0,15}$/.test(id))return fail("Enter your numeric Telegram user ID.");
+          if ((await read("users?select=blocked&telegram_id=eq."+id))[0]?.blocked)return fail("This account is blocked in Users.");
+          const result=await welcome(id);
+          return res.json({ok:true,message: result==="photo"?"Test welcome sent with photo.":result==="text"?"Text and button sent. Check the photo URL.":"Send failed. Check the user ID, unblock the bot and send /start. See Telegram error code in Vercel logs."});
+        }
+
         const r = await tg("setWebhook", {
-          url: "https://" + domain + "/api/verify-telegram",
+          url: endpoint,
           secret_token: hook,
           allowed_updates: ["message"],
         });
@@ -193,7 +225,7 @@ export default async function handler(req: any, res: any) {
               ok: true,
               message: "Bot connected. Send /start in Telegram.",
             })
-          : fail("Webhook rejected");
+          : fail("Webhook rejected by Telegram ("+r.error_code+"). Check Production domain.");
       }
       if (b.admin === "settle") {
         const a = await rpc("", "settle", {
@@ -296,7 +328,7 @@ export default async function handler(req: any, res: any) {
       if (results.some((c) => !c.joined))
         return res.json({ ok: true, allJoined: false, channels, results });
       const a = await rpc(id, "open", user);
-      if (a.notice) await send(a.notice.id, a.notice.text);
+      if (a.notice) console.info("[PEPE] Referral",await send(a.notice.id,a.notice.text));
     }
     if (op === "top") {
       const rows = await read(
