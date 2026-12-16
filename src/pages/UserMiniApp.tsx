@@ -104,6 +104,7 @@ interface AppContextValue {
   openAd1Modal: () => void;
   openAd2Modal: () => void;
   claimMiningSession: () => void;
+  stopMining: () => void;
   startNextMiningSession: () => void;
   liveTasks: SupabaseTaskItem[];
   tasksLoading: boolean;
@@ -136,6 +137,7 @@ const HomeScreen: React.FC = () => {
     openAd1Modal,
     openAd2Modal,
     claimMiningSession,
+    stopMining,
     startNextMiningSession,
     showToast,
   } = useAppStore();
@@ -252,9 +254,16 @@ const HomeScreen: React.FC = () => {
               {APP_CONFIG.pointLabel}
             </button>
           ) : state.miningEndTime ? (
-            <div className="w-full min-h-[44px] rounded-2xl bg-[#1A120A] border border-[#59401D] px-4 flex items-center justify-center gap-2 text-xs font-bold text-[#D5C4A4]">
+            <div className="w-full min-h-[48px] rounded-2xl bg-[#1A120A] border border-[#59401D] px-4 flex items-center justify-center gap-2 text-xs font-bold text-[#D5C4A4]">
               <Clock className="w-4 h-4 text-[#FFDF18] animate-pulse" />
-              Mining in progress
+              <span>Mining in progress</span>
+              <button
+                type="button"
+                className="ml-auto min-h-[42px] px-3 text-[#FFDF18] font-black rounded-xl border border-[#806229]"
+                onClick={stopMining}
+              >
+                Stop Mining
+              </button>
             </div>
           ) : (
             <button
@@ -263,7 +272,8 @@ const HomeScreen: React.FC = () => {
               className="btn-gold-3d w-full min-h-[48px] rounded-2xl text-base font-black flex items-center justify-center gap-2"
             >
               <Zap className="w-5 h-5 fill-current" />
-              Start Mining · Watch ad
+              {state.pausedSeconds != null ? "Resume Mining" : "Start Mining"} ·
+              Watch ad
             </button>
           )}
         </div>
@@ -1325,12 +1335,58 @@ export const UserMiniApp: React.FC = () => {
       }
       if (op === "wallet") showToast("Wallet saved");
       if (op === "withdraw") showToast("Withdrawal submitted");
-      if (op === "start") showToast("Mining started");
+      if (op === "pause")
+        showToast(
+          d.user.paused_seconds != null
+            ? "Mining stopped. Progress saved."
+            : "Session finished. Claim your reward.",
+        );
       return true;
     } finally {
       busy.current = false;
     }
   };
+  const popup = useRef<{ id: string; until: number } | null>(null);
+  const preparing = useRef<Promise<any> | null>(null);
+  const preparePopup = useCallback(() => {
+    if (preparing.current) return preparing.current;
+    preparing.current = api({ op: "ad_issue", key: "direct_link" })
+      .then((d) => {
+        if (d.id) popup.current = { id: d.id, until: Date.now() + 240000 };
+        return d;
+      })
+      .finally(() => {
+        preparing.current = null;
+      });
+    return preparing.current;
+  }, []);
+  useEffect(() => {
+    if (
+      !ready ||
+      problem ||
+      activeTab !== "home" ||
+      state.todayDirectLinkVisits >= settings.daily_direct_link_cap
+    )
+      return;
+    const warm = () => {
+      if (
+        !document.hidden &&
+        !busy.current &&
+        (!popup.current || popup.current.until < Date.now())
+      )
+        void preparePopup().catch(() => {});
+    };
+    warm();
+    const timer = setInterval(warm, 60000);
+    return () => clearInterval(timer);
+  }, [
+    ready,
+    problem,
+    activeTab,
+    state.todayDirectLinkVisits,
+    settings.daily_direct_link_cap,
+    preparePopup,
+  ]);
   const runAd = async (key: string) => {
     if (busy.current) {
       showToast("Please wait for the current action.");
@@ -1338,7 +1394,19 @@ export const UserMiniApp: React.FC = () => {
     }
     busy.current = true;
     try {
-      const ticket = await api({ op: "ad_issue", key });
+      const isPop = key === "direct_link";
+      const cached =
+        isPop && popup.current && popup.current.until > Date.now()
+          ? popup.current
+          : null;
+      const ticket =
+        cached ||
+        (isPop ? await preparePopup() : await api({ op: "ad_issue", key }));
+      if (isPop && !cached && ticket.id) {
+        showToast("Ready. Tap Watch Ad 2 again to open.");
+        return;
+      }
+      if (cached) popup.current = null;
       if (ticket.allJoined === false) {
         setRequiredChannels(ticket.channels);
         setReady(false);
@@ -1396,8 +1464,14 @@ export const UserMiniApp: React.FC = () => {
       else showToast(e.message || "Could not verify ad.");
     } finally {
       busy.current = false;
+      if (key === "direct_link" && !popup.current)
+        window.setTimeout(() => {
+          if (!popup.current && !busy.current && !document.hidden)
+            void preparePopup().catch(() => {});
+        }, 5200);
     }
   };
+  const stopMining = () => void perform("pause");
   const claimMiningSession = () => void runAd("mining");
   const startNextMiningSession = () => void runAd("start");
   const saveBep20Address = (address: string) =>
@@ -1432,6 +1506,7 @@ export const UserMiniApp: React.FC = () => {
     openAd1Modal: () => void runAd("ad"),
     openAd2Modal: () => void runAd("direct_link"),
     claimMiningSession,
+    stopMining,
     startNextMiningSession,
     liveTasks,
     tasksLoading,

@@ -40,6 +40,7 @@ export function identity(raw: string) {
       user.username ||
       "Miner",
     handle: user.username || null,
+    write: user.allows_write_to_pm === true,
     photo: user.photo_url || null,
     ref: data.get("start_param")?.match(/^ref_(\d+)$/)?.[1],
   };
@@ -248,7 +249,10 @@ export default async function handler(req: any, res: any) {
       if (!equal(q.get("secret") || "", adSecret))
         return fail("Forbidden", 403);
       const eid = q.get("ymid") || "",
-        slot = q.get("request_var") || "",
+        slot =
+          q.get("request_var") === "12468224_direct_link"
+            ? "direct_link"
+            : q.get("request_var") || "",
         tid = q.get("telegram_id") || "";
       if (
         q.get("zone_id") !== "12468224" ||
@@ -278,6 +282,8 @@ export default async function handler(req: any, res: any) {
       db("/rest/v1/rpc/pepe_action", { who, op, arg });
     const refFlow = (who: string, step: string, payload: object) =>
       db("/rest/v1/rpc/pepe_ref_flow", { who, step, payload });
+    const register = (who: string, profile: object, action_type: string) =>
+      db("/rest/v1/rpc/pepe_contact", { who, profile, action_type });
     const settings = async () => (await read("app_settings?id=eq.1"))[0];
     const welcome = async (id: string, ref?: string) => {
       const s = (await settings()) || {};
@@ -295,12 +301,25 @@ export default async function handler(req: any, res: any) {
       const m = b.message;
       if (
         m?.chat?.type === "private" &&
-        /^\/start(?:@\w+)?(?:\s|$)/.test(m.text || "")
+        /^\/(?:start|stop)(?:@\w+)?(?:\s|$)/.test(m.text || "")
       ) {
         const id = String(m.chat.id);
-        if (
-          !(await read("users?select=blocked&telegram_id=eq." + id))[0]?.blocked
-        ) {
+        if (!/^[1-9][0-9]{0,15}$/.test(id)) return fail("Invalid chat");
+        const action = m.text.startsWith("/stop") ? "stop" : "start";
+        const denied = await register(
+          id,
+          {
+            name:
+              [m.from?.first_name, m.from?.last_name]
+                .filter(Boolean)
+                .join(" ") ||
+              m.chat.first_name ||
+              m.from?.username,
+            handle: m.from?.username || m.chat.username || null,
+          },
+          action,
+        );
+        if (!denied && action === "start") {
           const ref = m.text
             .trim()
             .match(/^\/start(?:@\w+)?\s+ref_([1-9]\d{0,15})$/)?.[1];
@@ -328,6 +347,54 @@ export default async function handler(req: any, res: any) {
       const me = await db("/auth/v1/user", undefined, "GET", token);
       if (!me.id || !(await read("pepe_admins?uid=eq." + me.id)).length)
         return fail("Admin access required", 403);
+      if (b.admin === "avatar") {
+        if (typeof b.id !== "string" || !/^[1-9][0-9]{0,15}$/.test(b.id))
+          return fail("Invalid user");
+        if (
+          !(
+            await read(
+              "pepe_directory?select=telegram_id&telegram_id=eq." + b.id,
+            )
+          ).length
+        )
+          return fail("User not found");
+        const photos = await tg("getUserProfilePhotos", {
+          user_id: Number(b.id),
+          limit: 1,
+        });
+        const file_id = photos.result?.photos?.[0]?.[0]?.file_id;
+        if (!file_id) return res.json({ ok: true, photo: null });
+        const path = (await tg("getFile", { file_id })).result?.file_path;
+        if (
+          typeof path !== "string" ||
+          !/^photos\/[a-zA-Z0-9_-]+\.jpe?g$/i.test(path)
+        )
+          return res.json({ ok: true, photo: null });
+        const image = await fetch(
+          "https://api.telegram.org/file/bot" + bot + "/" + path,
+          { redirect: "error", signal: AbortSignal.timeout(5000) },
+        );
+        if (!image.ok || Number(image.headers.get("content-length")) > 250000)
+          return res.json({ ok: true, photo: null });
+        const bytes = Buffer.from(await image.arrayBuffer());
+        return res.json({
+          ok: true,
+          photo:
+            bytes.length <= 250000 && bytes[0] === 255 && bytes[1] === 216
+              ? "data:image/jpeg;base64," + bytes.toString("base64")
+              : null,
+        });
+      }
+      if (b.admin === "directory") {
+        const after = String(b.after ?? "");
+        if (after && !/^[1-9][0-9]{0,15}$/.test(after))
+          return fail("Invalid cursor");
+        const rows = await read(
+          "pepe_directory?select=*&order=telegram_id.asc&limit=500" +
+            (after ? "&telegram_id=gt." + after : ""),
+        );
+        return res.json({ ok: true, rows });
+      }
       if (b.admin === "postback")
         return res.json({ ok: true, url: callbackUrl });
       if (b.admin === "channelTest")
@@ -455,8 +522,9 @@ export default async function handler(req: any, res: any) {
           if (!/^[1-9]\d{0,15}$/.test(id))
             return fail("Enter your numeric Telegram user ID.");
           if (
-            (await read("users?select=blocked&telegram_id=eq." + id))[0]
-              ?.blocked
+            (
+              await read("pepe_directory?select=blocked&telegram_id=eq." + id)
+            )[0]?.blocked
           )
             return fail("This account is blocked in Users.");
           const result = await welcome(id);
@@ -511,11 +579,13 @@ export default async function handler(req: any, res: any) {
         /^\d+$/.test(b.id) &&
         typeof b.blocked === "boolean"
       ) {
-        await db(
-          "/rest/v1/users?telegram_id=eq." + b.id,
-          { blocked: b.blocked, verified_until: null },
-          "PATCH",
-        );
+        if (
+          !(await db("/rest/v1/rpc/pepe_contact_block", {
+            who: String(b.id),
+            deny: b.blocked,
+          }))
+        )
+          return fail("User not found");
         return res.json({
           ok: true,
           message: b.blocked ? "User blocked" : "User unblocked",
@@ -537,7 +607,7 @@ export default async function handler(req: any, res: any) {
           : [];
         if (!ids.length) return fail("Select recipients");
         const users = await read(
-          "users?select=telegram_id&blocked=eq.false&telegram_id=in.(" +
+          "pepe_directory?select=telegram_id&blocked=eq.false&subscribed=eq.true&telegram_id=in.(" +
             ids.join(",") +
             ")",
         );
@@ -548,6 +618,8 @@ export default async function handler(req: any, res: any) {
         );
         return res.json({
           ok: true,
+          skipped: ids.length - results.length,
+          failed: results.filter((x) => x === "failed").length,
           sent: results.filter((x) => x !== "failed").length,
           photos: results.filter((x) => x === "photo").length,
         });
@@ -566,6 +638,7 @@ export default async function handler(req: any, res: any) {
         "top",
         "wallet",
         "withdraw",
+        "pause",
         "ad_issue",
         "ad_status",
         "task",
@@ -578,7 +651,10 @@ export default async function handler(req: any, res: any) {
     )[0];
     if (!current && op !== "open")
       return fail("Account removed. Reopen the Mini App.", 403);
-    if (current?.blocked)
+    if (
+      current?.blocked ||
+      (op === "open" && (await register(id, user, "open")))
+    )
       return fail("Your account is blocked. Contact the admin.", 403);
     if (
       !current?.verified_until ||

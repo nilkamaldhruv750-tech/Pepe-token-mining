@@ -44,6 +44,62 @@ import { FrogMinerCoin, UserAvatar } from "../components/FrogMinerCoin";
 
 const ADMIN_SESSION_KEY = "pepe_admin_auth_session";
 
+function AdminPhoto({
+  user,
+  token,
+}: {
+  user: LeaderboardUserRow;
+  token: string;
+}) {
+  const ref = React.useRef<HTMLDivElement>(null);
+  const [url, setUrl] = useState(user.photo_url || "");
+  const [fallback, setFallback] = useState(false);
+  useEffect(() => {
+    setUrl(user.photo_url || "");
+    setFallback(false);
+  }, [user.photo_url]);
+  useEffect(() => {
+    if (url || fallback || !ref.current) return;
+    let disposed = false;
+    const observer = new IntersectionObserver((entries) => {
+      if (!entries.some((e) => e.isIntersecting)) return;
+      observer.disconnect();
+      void api({ admin: "avatar", id: user.telegram_id }, token)
+        .then((d) => {
+          if (!disposed) {
+            setFallback(true);
+            setUrl(d.photo || "");
+          }
+        })
+        .catch(() => {
+          if (!disposed) setFallback(true);
+        });
+    });
+    observer.observe(ref.current);
+    return () => {
+      disposed = true;
+      observer.disconnect();
+    };
+  }, [token, user.telegram_id, url, fallback]);
+  return (
+    <div className="shrink-0" ref={ref}>
+      {url ? (
+        <img
+          loading="lazy"
+          referrerPolicy="no-referrer"
+          alt={user.username}
+          className="w-10 h-10 rounded-full object-cover"
+          src={url}
+          onError={() => setUrl("")}
+        />
+      ) : (
+        <UserAvatar name={user.username} size={40} />
+      )}
+    </div>
+  );
+}
+const amountOf = (u: LeaderboardUserRow) =>
+  BigInt(u.balance_exact ?? String(u.balance || 0));
 export const AdminPanel: React.FC = () => {
   const [session, setSession] = useState<AdminSession | null>(() => {
     try {
@@ -101,22 +157,59 @@ export const AdminPanel: React.FC = () => {
     window.setTimeout(() => setToast(null), 2600);
   };
 
-  const loadAllAdminData = useCallback(async (token: string) => {
-    setLoading(true);
-    const [s, chs, tsk, wd, usr] = await Promise.all([
-      fetchAppSettings(),
-      adminFetchAllChannels(token),
-      adminFetchAllTasks(token),
-      adminFetchAllWithdrawals(token),
-      adminFetchAllUsers(token),
-    ]);
-    setSettings(s);
-    setChannels(chs);
-    setTasks(tsk);
-    setWithdrawals(wd);
-    setUsers(usr);
-    setLoading(false);
+  const [directoryError, setDirectoryError] = useState("");
+  const [ready, setReady] = useState(false);
+  const sequence = React.useRef(0);
+  const refreshUsers = useCallback(async (token: string) => {
+    const request = ++sequence.current;
+    try {
+      const rows = await adminFetchAllUsers(token);
+      if (request === sequence.current) {
+        setUsers(rows);
+        setDirectoryError("");
+        setReady(true);
+      }
+      return rows;
+    } catch (e: any) {
+      if (request === sequence.current) {
+        setDirectoryError(e.message || "Cannot load users");
+        setReady(false);
+        setUsers([]);
+      }
+      return null;
+    }
   }, []);
+  useEffect(() => {
+    if (!session?.access_token) return;
+    const reload = () => {
+      if (!document.hidden) void refreshUsers(session.access_token);
+    };
+    if (["users", "broadcast"].includes(activeTab)) reload();
+    window.addEventListener("focus", reload);
+    const timer = setInterval(reload, 30000);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("focus", reload);
+    };
+  }, [activeTab, session, refreshUsers]);
+  const loadAllAdminData = useCallback(
+    async (token: string) => {
+      setLoading(true);
+      const [s, chs, tsk, wd] = await Promise.all([
+        fetchAppSettings(),
+        adminFetchAllChannels(token),
+        adminFetchAllTasks(token),
+        adminFetchAllWithdrawals(token),
+        refreshUsers(token),
+      ]);
+      setSettings(s);
+      setChannels(chs);
+      setTasks(tsk);
+      setWithdrawals(wd);
+      setLoading(false);
+    },
+    [refreshUsers],
+  );
 
   useEffect(() => {
     if (session?.access_token) {
@@ -212,10 +305,7 @@ export const AdminPanel: React.FC = () => {
     );
   }
 
-  const totalBalance = users.reduce(
-    (sum, u) => sum + Number(u.balance || 0),
-    0,
-  );
+  const totalBalance = users.reduce((sum, u) => sum + amountOf(u), 0n);
   const pendingWithdrawalsCount = withdrawals.filter(
     (w) => w.status === "Pending",
   ).length;
@@ -333,19 +423,37 @@ export const AdminPanel: React.FC = () => {
       report("Choose button text.");
       return;
     }
-    const ids = (await adminFetchAllUsers(session.access_token))
-      .filter((u) => !u.blocked && /^\d+$/.test(u.telegram_id))
-      .map((u) => u.telegram_id);
-    if (!ids.length) {
-      report("No matching active user");
-      return;
-    }
-    if (!confirm("Send this message to " + ids.length + " Telegram user(s)?"))
-      return;
     working(true);
+    report("Checking recipients…");
     let sent = 0,
-      photos = 0;
+      photos = 0,
+      failed = 0,
+      skipped = 0;
     try {
+      const rows = await refreshUsers(session.access_token);
+      if (!rows) {
+        report("Could not load recipients. See the error above.");
+        return;
+      }
+      const ids = rows.filter(eligible).map((u) => u.telegram_id);
+      if (!ids.length) {
+        report(
+          rows.length
+            ? "No eligible recipients. Check blocked accounts and /start status."
+            : "No saved users yet. Send /start to the bot and refresh.",
+        );
+        return;
+      }
+      if (
+        !confirm(
+          "Send this message to all " +
+            ids.length +
+            " eligible Telegram user(s)?",
+        )
+      ) {
+        report("Cancelled");
+        return;
+      }
       for (let i = 0; i < ids.length; i += 10) {
         if (i) await new Promise((r) => setTimeout(r, 1100));
         const d = await api(
@@ -360,11 +468,17 @@ export const AdminPanel: React.FC = () => {
         );
         sent += d.sent;
         photos += d.photos;
+        failed += d.failed || 0;
+        skipped += d.skipped || 0;
         report(
           "Sent " +
             sent +
             " / " +
             ids.length +
+            " • Failed " +
+            failed +
+            " • Skipped " +
+            skipped +
             " • With photo " +
             photos +
             " • Processed " +
@@ -378,15 +492,17 @@ export const AdminPanel: React.FC = () => {
     }
   }
 
+  const eligible = (u: LeaderboardUserRow) =>
+    !u.blocked && u.subscribed === true;
+  const normalize = (str: string) =>
+    str.normalize("NFKC").trim().toLowerCase().replace(/\s+/g, " ");
+  const term = normalize(userSearch).replace(/^@/, "");
   const filteredUsers = users.filter(
     (u) =>
-      (u.username || "").toLowerCase().includes(userSearch.toLowerCase()) ||
-      (u.tg_handle || "")
-        .toLowerCase()
-        .includes(userSearch.replace(/^@/, "").toLowerCase()) ||
-      u.telegram_id.includes(userSearch),
+      normalize(u.username || "").includes(term) ||
+      normalize(u.tg_handle || "").includes(term) ||
+      String(u.telegram_id).includes(term),
   );
-
   return (
     <div className="min-h-[100dvh] w-full bg-[#120D07] text-[#FFF4D9] p-4 pb-16">
       <div className="max-w-4xl mx-auto space-y-5">
@@ -430,21 +546,34 @@ export const AdminPanel: React.FC = () => {
           </div>
         )}
 
-        {/* Quick Stats */}
+        {directoryError && (
+          <div role="alert" className="text-red-300 p-3 text-sm">
+            Users unavailable • {directoryError} • Refresh after fixing the
+            error.
+          </div>
+        )}
         <section className="grid grid-cols-2 sm:grid-cols-4 gap-3">
           <div className="rounded-2xl bg-[#281C10] border border-[#59401D] p-3.5">
-            <div className="text-[11px] text-[#D5C4A4]">Total Miners</div>
+            <div className="text-[11px] text-[#D5C4A4]">Total Users</div>
             <div className="text-xl font-black text-[#FFF4D9] mt-0.5">
-              {users.length}
+              {ready ? users.length : "—"}
             </div>
           </div>
           <div className="rounded-2xl bg-[#281C10] border border-[#59401D] p-3.5">
             <div className="text-[11px] text-[#D5C4A4]">
               Total {APP_CONFIG.pointLabel}
             </div>
-            <div className="text-xl font-black text-[#FFDF18] mt-0.5">
-              {formatPoints(totalBalance)}
+            <div className="text-xl break-all font-black text-[#FFDF18] mt-0.5">
+              {ready ? totalBalance.toLocaleString("en-US") : "—"}
             </div>
+            <p className="text-[11px] text-[#D5C4A4] break-words">
+              Current balances · Earned all time{" "}
+              {ready
+                ? users
+                    .reduce((v, u) => v + BigInt(u.earned_exact || 0), 0n)
+                    .toLocaleString("en-US")
+                : "—"}
+            </p>
           </div>
           <div className="rounded-2xl bg-[#281C10] border border-[#59401D] p-3.5">
             <div className="text-[11px] text-[#D5C4A4]">Pending Payouts</div>
@@ -476,7 +605,10 @@ export const AdminPanel: React.FC = () => {
               <button
                 key={tab.id}
                 type="button"
-                onClick={() => setActiveTab(tab.id as typeof activeTab)}
+                onClick={() => {
+                  if (tab.id === "users") setUserSearch("");
+                  setActiveTab(tab.id as typeof activeTab);
+                }}
                 className={`px-4 py-2.5 rounded-xl text-xs font-black flex items-center gap-1.5 border ${
                   active
                     ? "bg-[#FFDF18] text-[#1A1208] border-[#FFDF18]"
@@ -1187,7 +1319,11 @@ export const AdminPanel: React.FC = () => {
                 Broadcast to Telegram
               </h2>
               <p className="text-xs text-[#D5C4A4]">
-                Send only to people who opted in. Blocked accounts are excluded.
+                {ready
+                  ? users.filter(eligible).length + " eligible recipients. "
+                  : ""}
+                All subscribed users, regardless of search. Blocked and
+                opted-out users are excluded. Use /stop to unsubscribe.
               </p>
               <label htmlFor="broadcast-caption" className="block text-sm">
                 Mini App button text
@@ -1234,24 +1370,31 @@ export const AdminPanel: React.FC = () => {
           <div className="space-y-3">
             <input
               type="text"
-              placeholder="Search user by name or Telegram ID..."
+              placeholder="Search by name or @username"
               value={userSearch}
               onChange={(e) => setUserSearch(e.target.value)}
               className="w-full min-h-[44px] rounded-xl bg-[#281C10] border border-[#59401D] px-4 text-sm text-[#FFF4D9]"
             />
 
             <div className="space-y-2">
+              {ready ? (
+                <p className="text-xs text-[#D5C4A4]">
+                  {!users.length
+                    ? "No saved users yet. Send /start to the bot and refresh."
+                    : !filteredUsers.length
+                      ? "No users match this name."
+                      : filteredUsers.length + " of " + users.length + " users"}
+                </p>
+              ) : (
+                !directoryError && "Loading users…"
+              )}
               {filteredUsers.map((u) => (
                 <div
                   key={u.telegram_id}
                   className="rounded-2xl bg-[#281C10] border border-[#59401D] p-3.5 flex items-center justify-between gap-3"
                 >
                   <div className="flex items-center gap-3 min-w-0">
-                    <UserAvatar
-                      photoUrl={u.photo_url}
-                      name={u.username}
-                      size={40}
-                    />
+                    <AdminPhoto user={u} token={session.access_token} />
                     <div className="min-w-0">
                       <div className="text-sm font-black text-[#FFF4D9] truncate">
                         {u.username}
@@ -1260,7 +1403,18 @@ export const AdminPanel: React.FC = () => {
                         {u.tg_handle && (
                           <p className="truncate">@{u.tg_handle}</p>
                         )}
-                        <p>ID {u.telegram_id}</p>
+                        <p>
+                          {u.is_miner ? "Mini App" : "Bot contact"} •{" "}
+                          {u.blocked
+                            ? "Blocked"
+                            : u.subscribed
+                              ? "Subscribed"
+                              : "Needs /start"}
+                        </p>
+                        <p className="break-all">ID {u.telegram_id}</p>
+                        <p className="text-[#FFDF18] font-bold break-all">
+                          {amountOf(u).toLocaleString("en-US")} PEPE
+                        </p>
                       </div>
                     </div>
                   </div>

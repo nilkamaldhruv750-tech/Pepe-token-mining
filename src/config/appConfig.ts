@@ -65,6 +65,10 @@ export interface SupabaseTaskItem {
 }
 
 export interface LeaderboardUserRow {
+  balance_exact?: string;
+  earned_exact?: string;
+  subscribed?: boolean;
+  is_miner?: boolean;
   tg_handle?: string;
   blocked?: boolean;
   total_earned?: number;

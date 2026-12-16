@@ -260,17 +260,16 @@ export async function adminFetchAllUsers(
   token: string,
 ): Promise<LeaderboardUserRow[]> {
   const users: LeaderboardUserRow[] = [];
+  let after = "";
   for (;;) {
-    const r = await fetch(
-      url +
-        "/rest/v1/users?select=telegram_id,username,tg_handle,balance,photo_url,blocked,total_earned,lifetime_ads,lifetime_direct_link_visits&order=telegram_id.asc&limit=500&offset=" +
-        users.length,
-      { headers: baseHeaders(token) },
-    );
-    if (!r.ok) break;
-    const page = await r.json();
-    users.push(...page);
-    if (page.length < 500) break;
+    const { rows } = await api({ admin: "directory", after }, token);
+    if (!Array.isArray(rows))
+      throw new Error("Invalid user list. Check the API deployment.");
+    if (!rows.length) return users;
+    const next = String(rows[rows.length - 1].telegram_id);
+    if (!/^[1-9][0-9]{0,15}$/.test(next) || next === after)
+      throw new Error("Invalid user list page.");
+    users.push(...rows);
+    after = next;
   }
-  return users;
 }
