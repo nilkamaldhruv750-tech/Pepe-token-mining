@@ -60,7 +60,7 @@ export const AdminPanel: React.FC = () => {
   const [loggingIn, setLoggingIn] = useState(false);
 
   const [activeTab, setActiveTab] = useState<
-    "settings" | "channels" | "tasks" | "withdrawals" | "users"
+    "settings" | "channels" | "tasks" | "withdrawals" | "users" | "broadcast"
   >("settings");
   const [toast, setToast] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -86,7 +86,9 @@ export const AdminPanel: React.FC = () => {
     url: "",
     target_count: "10",
   });
-  const [recipient, to] = useState("");
+  const [buttonLabel, labelButton] = useState("🐸 Open PEPE Mining");
+  const [checkMsg, setCheckMsg] = useState("");
+  const [callback, setCallback] = useState("");
   const [message, body] = useState("");
   const [photo, image] = useState("");
   const [progress, report] = useState("");
@@ -229,14 +231,25 @@ export const AdminPanel: React.FC = () => {
   const handleAddChannel = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newChannel.title || !newChannel.chat_id || !newChannel.url) return;
+    let checked;
+    try {
+      checked = await api(
+        { admin: "channelTest", chat: newChannel.chat_id, url: newChannel.url },
+        session.access_token,
+      );
+    } catch (e: any) {
+      setCheckMsg(e.message);
+      return;
+    }
     const ok = await adminCreateChannel(session.access_token, {
       title: newChannel.title.trim(),
-      chat_id: newChannel.chat_id.trim(),
+      chat_id: checked.chatId,
       url: newChannel.url.trim(),
       is_active: true,
     });
     if (ok) {
       setNewChannel({ title: "", chat_id: "", url: "" });
+      setCheckMsg(checked.message);
       showToast("Required channel added!");
       void loadAllAdminData(session.access_token);
     }
@@ -297,7 +310,11 @@ export const AdminPanel: React.FC = () => {
       const result = await api({ ...payload }, session.access_token);
       showToast(result.message);
       report(result.message);
-      if (!["connect","checkBot","testWelcome","checkReferral"].includes((payload as any).admin))
+      if (
+        !["connect", "checkBot", "testWelcome", "checkReferral"].includes(
+          (payload as any).admin,
+        )
+      )
         await loadAllAdminData(session.access_token);
     } catch (e: any) {
       report(e.message);
@@ -308,13 +325,16 @@ export const AdminPanel: React.FC = () => {
   }
   async function send() {
     if (!session || sending || !message.trim()) return;
-    const ids = users
-      .filter(
-        (u) =>
-          !u.blocked &&
-          /^\d+$/.test(u.telegram_id) &&
-          (!recipient || recipient === u.telegram_id),
-      )
+    if (photo.trim() && !/^https:\/\//i.test(photo.trim())) {
+      report("Provide an HTTPS photo URL.");
+      return;
+    }
+    if (!buttonLabel.trim()) {
+      report("Choose button text.");
+      return;
+    }
+    const ids = (await adminFetchAllUsers(session.access_token))
+      .filter((u) => !u.blocked && /^\d+$/.test(u.telegram_id))
       .map((u) => u.telegram_id);
     if (!ids.length) {
       report("No matching active user");
@@ -333,6 +353,7 @@ export const AdminPanel: React.FC = () => {
             admin: "send",
             text: message.trim(),
             photo: photo.trim(),
+            label: buttonLabel.trim(),
             ids: ids.slice(i, i + 10),
           },
           session.access_token,
@@ -360,6 +381,9 @@ export const AdminPanel: React.FC = () => {
   const filteredUsers = users.filter(
     (u) =>
       (u.username || "").toLowerCase().includes(userSearch.toLowerCase()) ||
+      (u.tg_handle || "")
+        .toLowerCase()
+        .includes(userSearch.replace(/^@/, "").toLowerCase()) ||
       u.telegram_id.includes(userSearch),
   );
 
@@ -444,6 +468,7 @@ export const AdminPanel: React.FC = () => {
             { id: "tasks", label: "Tasks", icon: CheckSquare },
             { id: "withdrawals", label: "Withdrawals", icon: Wallet },
             { id: "users", label: "Users", icon: Users },
+            { id: "broadcast", label: "Broadcast", icon: Send },
           ].map((tab) => {
             const Icon = tab.icon;
             const active = activeTab === tab.id;
@@ -525,20 +550,55 @@ export const AdminPanel: React.FC = () => {
               Connect Telegram /start
             </button>
             <section className="rounded-xl border border-[#59401D] bg-[#1A120A] p-4 space-y-3">
-              <button type="button" disabled={sending} className="rounded-xl bg-[#FFDF18] text-black font-bold px-4 py-2" onClick={()=>void manage({admin:"checkBot"})}>Check Bot</button>
-              <button type="button" disabled={sending} className="ml-3 text-[#FFDF18] underline" onClick={()=>{
-                const id=window.prompt("Your own numeric Telegram ID. This sends one saved welcome message.");
-                if(id?.trim() && confirm("Send one Telegram welcome message to "+id.trim()+"?")) void manage({admin:"testWelcome",id:id.trim()})
-              }}>Test Welcome</button>
-              <button type="button" disabled={sending} className="block text-[#FFDF18] underline" onClick={()=>{
-                const id=window.prompt("Enter the invited friend's Telegram ID from Users");
-                if(id?.trim())void manage({admin:"checkReferral",id:id.trim()})
-              }}>Check Referral</button>
-              <p className="text-xs whitespace-pre-wrap break-words" role="status">{sending?"Checking…":progress}</p>
+              <button
+                type="button"
+                disabled={sending}
+                className="rounded-xl bg-[#FFDF18] text-black font-bold px-4 py-2"
+                onClick={() => void manage({ admin: "checkBot" })}
+              >
+                Check Bot
+              </button>
+              <button
+                type="button"
+                disabled={sending}
+                className="ml-3 text-[#FFDF18] underline"
+                onClick={() => {
+                  const id = window.prompt(
+                    "Your own numeric Telegram ID. This sends one saved welcome message.",
+                  );
+                  if (
+                    id?.trim() &&
+                    confirm(
+                      "Send one Telegram welcome message to " + id.trim() + "?",
+                    )
+                  )
+                    void manage({ admin: "testWelcome", id: id.trim() });
+                }}
+              >
+                Test Welcome
+              </button>
+              <button
+                type="button"
+                disabled={sending}
+                className="block text-[#FFDF18] underline"
+                onClick={() => {
+                  const id = window.prompt(
+                    "Enter the invited friend's Telegram ID from Users",
+                  );
+                  if (id?.trim())
+                    void manage({ admin: "checkReferral", id: id.trim() });
+                }}
+              >
+                Check Referral
+              </button>
+              <p
+                className="text-xs whitespace-pre-wrap break-words"
+                role="status"
+              >
+                {sending ? "Checking…" : progress}
+              </p>
             </section>
-            <h2 className="font-bold">
-              Mining, Direct Link & Payout Controls
-            </h2>
+            <h2 className="font-bold">Mining, Ads & Payout Controls</h2>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
               <label className="space-y-1">
@@ -547,6 +607,7 @@ export const AdminPanel: React.FC = () => {
                 </span>
                 <input
                   type="number"
+                  min="0"
                   value={settings.mining_session_reward}
                   onChange={(e) =>
                     setSettings({
@@ -564,6 +625,8 @@ export const AdminPanel: React.FC = () => {
                 </span>
                 <input
                   type="number"
+                  min="1"
+                  required
                   value={settings.mining_session_hours}
                   onChange={(e) =>
                     setSettings({
@@ -581,6 +644,7 @@ export const AdminPanel: React.FC = () => {
                 </span>
                 <input
                   type="number"
+                  min="0"
                   value={settings.ad_reward_amount}
                   onChange={(e) =>
                     setSettings({
@@ -598,6 +662,7 @@ export const AdminPanel: React.FC = () => {
                 </span>
                 <input
                   type="number"
+                  min="0"
                   value={settings.daily_ad_cap}
                   onChange={(e) =>
                     setSettings({
@@ -609,30 +674,51 @@ export const AdminPanel: React.FC = () => {
                 />
               </label>
 
-              <label className="space-y-1 sm:col-span-2">
-                <span className="font-bold text-[#FFDF18]">
-                  Watch Ad 2 — Direct Link URL
-                </span>
-                <input
-                  type="url"
-                  value={settings.direct_link_url}
-                  onChange={(e) =>
-                    setSettings({
-                      ...settings,
-                      direct_link_url: e.target.value,
-                    })
-                  }
-                  placeholder="https://..."
-                  className="w-full min-h-[42px] rounded-xl bg-[#1A120A] border border-[#59401D] px-3 text-sm text-[#FFF4D9]"
-                />
-              </label>
-
+              <div className="sm:col-span-2 rounded-xl p-3 bg-black/20 space-y-2">
+                <b>Verified ads • Zone 12468224</b>
+                <p>
+                  Save this private URL in the Impression postback field. Do not
+                  share it.
+                </p>
+                <button
+                  type="button"
+                  className="text-yellow-300 underline"
+                  onClick={async () => {
+                    try {
+                      const d = await api(
+                        { admin: "postback" },
+                        session.access_token,
+                      );
+                      try {
+                        await navigator.clipboard.writeText(d.url);
+                        showToast("Postback URL copied");
+                      } catch {
+                        setCallback(d.url);
+                      }
+                    } catch (e: any) {
+                      showToast(e.message);
+                    }
+                  }}
+                >
+                  Copy postback URL
+                </button>
+                {callback && (
+                  <textarea
+                    readOnly
+                    className="block w-full bg-black p-2"
+                    value={callback}
+                    onFocus={(e) => e.target.select()}
+                    onBlur={() => setCallback("")}
+                  />
+                )}
+              </div>
               <label className="space-y-1">
                 <span className="font-bold text-[#D5C4A4]">
-                  Watch Ad 2 Direct Link Reward
+                  Watch Ad 2 Reward
                 </span>
                 <input
                   type="number"
+                  min="0"
                   value={settings.direct_link_reward}
                   onChange={(e) =>
                     setSettings({
@@ -646,10 +732,11 @@ export const AdminPanel: React.FC = () => {
 
               <label className="space-y-1">
                 <span className="font-bold text-[#D5C4A4]">
-                  Watch Ad 2 Daily Visit Limit
+                  Watch Ad 2 Daily Limit
                 </span>
                 <input
                   type="number"
+                  min="0"
                   value={settings.daily_direct_link_cap}
                   onChange={(e) =>
                     setSettings({
@@ -667,6 +754,7 @@ export const AdminPanel: React.FC = () => {
                 </span>
                 <input
                   type="number"
+                  min="0"
                   value={settings.min_withdrawal_amount}
                   onChange={(e) =>
                     setSettings({
@@ -684,6 +772,7 @@ export const AdminPanel: React.FC = () => {
                 </span>
                 <input
                   type="number"
+                  min="0"
                   value={settings.required_lifetime_ads_for_withdrawal}
                   onChange={(e) =>
                     setSettings({
@@ -762,6 +851,9 @@ export const AdminPanel: React.FC = () => {
             </form>
 
             <div className="space-y-2.5">
+              <p role="status" className="text-sm text-yellow-200">
+                {checkMsg}
+              </p>
               {channels.map((ch) => (
                 <div
                   key={ch.id}
@@ -778,15 +870,57 @@ export const AdminPanel: React.FC = () => {
                   <div className="flex items-center gap-2 shrink-0">
                     <button
                       type="button"
-                      onClick={() =>
-                        void adminToggleChannel(
-                          session.access_token,
-                          ch.id,
-                          !ch.is_active,
-                        ).then(
-                          () => void loadAllAdminData(session.access_token),
-                        )
-                      }
+                      className="text-yellow-300 text-sm"
+                      onClick={async () => {
+                        try {
+                          const d = await api(
+                            {
+                              admin: "channelTest",
+                              chat: ch.chat_id,
+                              url: ch.url,
+                            },
+                            session.access_token,
+                          );
+                          setCheckMsg(d.message);
+                          showToast(d.message);
+                        } catch (e: any) {
+                          setCheckMsg(ch.title + " • " + e.message);
+                          showToast(e.message);
+                        }
+                      }}
+                    >
+                      Test
+                    </button>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        try {
+                          if (!ch.is_active)
+                            await api(
+                              {
+                                admin: "channelTest",
+                                chat: ch.chat_id,
+                                url: ch.url,
+                              },
+                              session.access_token,
+                            );
+                          const ok = await adminToggleChannel(
+                            session.access_token,
+                            ch.id,
+                            !ch.is_active,
+                          );
+                          if (!ok)
+                            throw Error(
+                              "Unable to change this channel. Sign in again.",
+                            );
+                          setCheckMsg(
+                            ch.is_active ? "Channel paused" : "Channel active",
+                          );
+                          await loadAllAdminData(session.access_token);
+                        } catch (e: any) {
+                          setCheckMsg(e.message);
+                        }
+                      }}
                       className={`px-3 py-1.5 rounded-lg text-xs font-black ${
                         ch.is_active
                           ? "bg-emerald-500/20 text-emerald-300"
@@ -853,6 +987,7 @@ export const AdminPanel: React.FC = () => {
                 </select>
                 <input
                   type="number"
+                  min="0"
                   required
                   placeholder="Reward PEPE"
                   value={newTask.reward}
@@ -865,6 +1000,7 @@ export const AdminPanel: React.FC = () => {
                 newTask.task_type === "mining_milestone" ? (
                   <input
                     type="number"
+                    min="0"
                     placeholder="Target Count (e.g. 10)"
                     value={newTask.target_count}
                     onChange={(e) =>
@@ -875,7 +1011,7 @@ export const AdminPanel: React.FC = () => {
                 ) : (
                   <input
                     type="url"
-                    placeholder="URL (optional for Sponsored Ad)"
+                    placeholder="Task URL • ignored for verified ad tasks"
                     value={newTask.url}
                     onChange={(e) =>
                       setNewTask({ ...newTask, url: e.target.value })
@@ -1041,18 +1177,29 @@ export const AdminPanel: React.FC = () => {
         )}
 
         {/* TAB 5: USERS */}
-        {activeTab === "users" && (
+        {activeTab === "broadcast" && (
           <div className="space-y-3">
             <section
               id="compose"
               className="p-4 space-y-3 rounded-2xl border border-[#59401D] bg-[#281C10]"
             >
-              <h2 className="font-bold text-[#FFDF18]">Telegram message</h2>
+              <h2 className="font-bold text-[#FFDF18]">
+                Broadcast to Telegram
+              </h2>
+              <p className="text-xs text-[#D5C4A4]">
+                Send only to people who opted in. Blocked accounts are excluded.
+              </p>
+              <label htmlFor="broadcast-caption" className="block text-sm">
+                Mini App button text
+              </label>
               <input
                 className="p-3 w-full bg-black/40 rounded-xl"
-                placeholder="Telegram ID • blank sends to all active users"
-                value={recipient}
-                onChange={(e) => to(e.target.value.trim())}
+                id="broadcast-caption"
+                placeholder="Button text"
+                aria-label="Button text"
+                maxLength={64}
+                value={buttonLabel}
+                onChange={(e) => labelButton(e.target.value)}
               />
               <input
                 className="p-3 w-full bg-black/40 rounded-xl"
@@ -1069,7 +1216,7 @@ export const AdminPanel: React.FC = () => {
                 onChange={(e) => body(e.target.value)}
               />
               <div className="text-xs">
-                🐸 Open PEPE Mining button included • Keep this page open until
+                Button • {buttonLabel} → Mini App. Keep this page open until
                 finished.
               </div>
               <button
@@ -1077,14 +1224,14 @@ export const AdminPanel: React.FC = () => {
                 className="py-2 px-4 bg-yellow-400 text-black rounded-xl font-bold disabled:opacity-50"
                 onClick={send}
               >
-                {sending
-                  ? "Sending…"
-                  : recipient
-                    ? "Send to user"
-                    : "Send to all active users"}
+                {sending ? "Sending…" : "Send to all active users"}
               </button>
               <div role="status">{progress}</div>
             </section>
+          </div>
+        )}
+        {activeTab === "users" && (
+          <div className="space-y-3">
             <input
               type="text"
               placeholder="Search user by name or Telegram ID..."
@@ -1110,22 +1257,35 @@ export const AdminPanel: React.FC = () => {
                         {u.username}
                       </div>
                       <div className="text-[11px] text-[#D5C4A4]">
-                        ID: {u.telegram_id} · Ads1: {u.lifetime_ads || 0} ·
-                        Ads2: {u.lifetime_direct_link_visits || 0}
+                        {u.tg_handle && (
+                          <p className="truncate">@{u.tg_handle}</p>
+                        )}
+                        <p>ID {u.telegram_id}</p>
                       </div>
                     </div>
                   </div>
                   <div className="text-right shrink-0">
-                    <div className="text-sm font-black text-[#FFDF18]">
-                      {formatPoints(u.balance)} {APP_CONFIG.pointLabel}
+                    <div className="text-sm font-black text-[#FFDF18] flex flex-col gap-2">
                       <button
-                        className="block ml-auto text-xs py-2 text-white"
+                        disabled={sending}
+                        className="text-red-300 text-xs rounded-lg border border-red-400/50 px-2 py-1"
                         onClick={() => {
-                          to(u.telegram_id);
-                          document.getElementById("compose")?.scrollIntoView();
+                          const code = prompt(
+                            "Permanently delete " +
+                              u.username +
+                              " including balance, withdrawals, ad and referral records? Type " +
+                              u.telegram_id +
+                              " to confirm.",
+                          );
+                          if (code === u.telegram_id)
+                            void manage({
+                              admin: "deleteUser",
+                              id: u.telegram_id,
+                              confirm: code,
+                            });
                         }}
                       >
-                        Message
+                        Delete
                       </button>
                       <button
                         disabled={sending}

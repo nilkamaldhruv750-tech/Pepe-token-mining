@@ -45,6 +45,8 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
 };
 
 export interface RequiredChannelItem {
+  joined?: boolean;
+  unavailable?: boolean;
   id: string;
   title: string;
   chat_id: string;
@@ -63,6 +65,7 @@ export interface SupabaseTaskItem {
 }
 
 export interface LeaderboardUserRow {
+  tg_handle?: string;
   blocked?: boolean;
   total_earned?: number;
   telegram_id: string;
@@ -113,6 +116,7 @@ export interface UserMiningState {
   lifetimeDirectLinkVisits: number;
   taskRewardsTotal: number;
   lastUtcDay: string;
+  pausedSeconds?: number | null;
   miningEndTime: number | null;
   miningReadyToClaim: boolean;
   totalMiningSessionsClaimed: number;
@@ -222,9 +226,7 @@ export function openExternalUrl(url: string): void {
 // ============================================================================
 // AD SDK HELPERS (Zone 12468224)
 // ============================================================================
-type AdSdkFn = (
-  options?: string | Record<string, unknown>,
-) => Promise<unknown>;
+type AdSdkFn = (options?: string | Record<string, unknown>) => Promise<unknown>;
 
 function getAdSdk(): AdSdkFn | null {
   if (typeof window === "undefined") return null;

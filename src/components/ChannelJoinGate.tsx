@@ -71,7 +71,9 @@ export const ChannelJoinGate: React.FC<ChannelJoinGateProps> = ({
         onVerifiedAll(channels.map((c) => c.id));
       } else {
         setErrorMsg(
-          "You have not joined all required channels yet. Please join and verify again.",
+          data.results?.some((r: any) => r.unavailable)
+            ? "Channel check unavailable. Contact the app admin or retry later."
+            : "Join all required channels and verify again.",
         );
       }
     } catch {
@@ -126,7 +128,7 @@ export const ChannelJoinGate: React.FC<ChannelJoinGateProps> = ({
 
           <div className="space-y-2.5">
             {channels.map((ch, idx) => {
-              const isJoined = Boolean(joinedMap[ch.id]);
+              const isJoined = Boolean(joinedMap[ch.id] ?? ch.joined);
               return (
                 <div
                   key={ch.id}
@@ -143,6 +145,11 @@ export const ChannelJoinGate: React.FC<ChannelJoinGateProps> = ({
                     <div className="text-[11px] text-[#D5C4A4] truncate">
                       {ch.chat_id || ch.url}
                     </div>
+                    {ch.unavailable && !isJoined && (
+                      <p className="text-xs mt-1 text-amber-300">
+                        Verification unavailable. Contact the channel admin.
+                      </p>
+                    )}
                   </div>
 
                   {isJoined ? (

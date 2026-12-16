@@ -54,10 +54,10 @@ import { api, fetchActiveTasksFromSupabase } from "../services/supabaseApi";
 import { FrogMinerCoin, UserAvatar } from "../components/FrogMinerCoin";
 import { SplashLaunchScreen } from "../components/SplashLaunchScreen";
 import { ChannelJoinGate } from "../components/ChannelJoinGate";
-import {
-  AdSimulationModal,
-  AdModalMode,
-} from "../components/AdSimulationModal";
+function count(value: unknown) {
+  const n = Number(value);
+  return Number.isSafeInteger(n) && n > 0 ? n : 0;
+}
 
 function createInitialUserState(settings: AppSettings): UserMiningState {
   const now = Date.now();
@@ -76,7 +76,7 @@ function createInitialUserState(settings: AppSettings): UserMiningState {
     lifetimeDirectLinkVisits: 0,
     taskRewardsTotal: 0,
     lastUtcDay: getCurrentUtcDayString(now),
-    miningEndTime: now + settings.mining_session_hours * 3600 * 1000,
+    miningEndTime: null,
     miningReadyToClaim: false,
     totalMiningSessionsClaimed: 0,
     visitedTaskIds: [],
@@ -143,7 +143,9 @@ const HomeScreen: React.FC = () => {
   const sessionDurationMs = settings.mining_session_hours * 3600 * 1000;
   const remainingMs = state.miningEndTime
     ? Math.max(0, state.miningEndTime - nowMs)
-    : 0;
+    : state.pausedSeconds != null
+      ? state.pausedSeconds * 1000
+      : sessionDurationMs;
   const elapsedMs = Math.max(0, sessionDurationMs - remainingMs);
   const progressRatio = state.miningReadyToClaim
     ? 1
@@ -236,6 +238,7 @@ const HomeScreen: React.FC = () => {
         <p className="mt-1 text-xs font-semibold text-[#D5C4A4]">
           {formatPoints(settings.mining_session_reward)} {APP_CONFIG.pointLabel}{" "}
           at session completion
+          {state.pausedSeconds != null ? " · Progress saved" : ""}
         </p>
 
         <div className="w-full mt-3.5">
@@ -260,7 +263,7 @@ const HomeScreen: React.FC = () => {
               className="btn-gold-3d w-full min-h-[48px] rounded-2xl text-base font-black flex items-center justify-center gap-2"
             >
               <Zap className="w-5 h-5 fill-current" />
-              Start next session
+              Start Mining · Watch ad
             </button>
           )}
         </div>
@@ -307,14 +310,11 @@ const HomeScreen: React.FC = () => {
           {APP_CONFIG.pointLabel}
         </button>
 
-        {/* Watch Ad 2 (Direct Link) */}
+        {/* Watch Ad 2 */}
         <button
           type="button"
           onClick={openAd2Modal}
-          disabled={
-            directLinksRemaining <= 0 ||
-            !settings.direct_link_url?.trim().startsWith("https://")
-          }
+          disabled={directLinksRemaining <= 0}
           className="w-full min-h-[50px] rounded-2xl bg-[#281C10] border-2 border-[#FFDF18]/80 text-[#FFDF18] hover:bg-[#352413] text-sm font-black flex items-center justify-center gap-2 transition-colors disabled:opacity-50"
         >
           <Globe className="w-4 h-4" />
@@ -327,7 +327,7 @@ const HomeScreen: React.FC = () => {
 
         <p className="text-center text-[11px] text-[#D5C4A4]">
           Resets daily at {getNextUtcMidnightIso()} · Lifetime Ads:{" "}
-          {state.lifetimeAds}
+          {state.lifetimeAds + state.lifetimeDirectLinkVisits}
         </p>
       </section>
     </div>
@@ -360,7 +360,10 @@ const TasksScreen: React.FC = () => {
   const isTaskClaimable = (task: SupabaseTaskItem): boolean => {
     if (state.claimedTaskIds.includes(task.id)) return false;
     if (task.task_type === "ads_milestone") {
-      return state.lifetimeAds >= (task.target_count || 10);
+      return (
+        state.lifetimeAds + state.lifetimeDirectLinkVisits >=
+        (task.target_count || 10)
+      );
     }
     if (task.task_type === "mining_milestone") {
       return state.totalMiningSessionsClaimed >= (task.target_count || 1);
@@ -377,7 +380,7 @@ const TasksScreen: React.FC = () => {
       case "sponsored_ad":
         return "Sponsored Ad";
       case "ads_milestone":
-        return `${Math.min(task.target_count || 10, state.lifetimeAds)}/${
+        return `${Math.min(task.target_count || 10, state.lifetimeAds + state.lifetimeDirectLinkVisits)}/${
           task.target_count || 10
         } ads`;
       case "mining_milestone":
@@ -524,8 +527,7 @@ const InviteScreen: React.FC = () => {
   const [copied, setCopied] = useState(false);
 
   const inviteUrl =
-    "https://t.me/Pepetokenmining_bot?start=ref_" +
-    state.referralCode;
+    "https://t.me/Pepetokenmining_bot?start=ref_" + state.referralCode;
   const handleCopyCode = async () => {
     try {
       await navigator.clipboard.writeText(inviteUrl);
@@ -540,7 +542,9 @@ const InviteScreen: React.FC = () => {
       "https://t.me/share/url?url=" +
       encodeURIComponent(inviteUrl) +
       "&text=" +
-      encodeURIComponent("🐸 Join PEPE Mining! Tap Start, then Open PEPE Mining.");
+      encodeURIComponent(
+        "🐸 Join PEPE Mining! Tap Start, then Open PEPE Mining.",
+      );
     const tg = (window as any).Telegram?.WebApp;
     if (tg?.openTelegramLink) tg.openTelegramLink(share);
     else openExternalUrl(share);
@@ -592,16 +596,6 @@ const InviteScreen: React.FC = () => {
           <Share2 className="w-4 h-4" />
           Share Invite Link
         </button>
-        <a
-          className="block text-xs underline text-[#FFD863]"
-          href="https://t.me/Pepetokenmining_bot?start=alerts"
-          onClick={(e) => {
-            e.preventDefault();
-            openExternalUrl(e.currentTarget.href);
-          }}
-        >
-          Start the bot for referral &amp; payment alerts ↗
-        </a>
       </section>
 
       <section className="grid grid-cols-2 gap-3">
@@ -797,7 +791,7 @@ const WalletScreen: React.FC = () => {
   const hasValidWallet = isValidBep20Address(state.savedBep20Address);
   const hasEnoughBalance = state.balance >= settings.min_withdrawal_amount;
   const totalAdsForEligibility =
-    state.lifetimeAds + state.lifetimeDirectLinkVisits;
+    count(state.lifetimeAds) + count(state.lifetimeDirectLinkVisits);
   const hasEnoughAds =
     totalAdsForEligibility >= settings.required_lifetime_ads_for_withdrawal;
   const isAmountValid =
@@ -1160,14 +1154,6 @@ export const UserMiniApp: React.FC = () => {
     amount: number;
   } | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
-  const [adModalState, setAdModalState] = useState<{
-    open: boolean;
-    mode: AdModalMode;
-  }>({
-    open: false,
-    mode: "watch_ad_1",
-  });
-
   const [liveTasks, setLiveTasks] = useState<SupabaseTaskItem[]>([]);
   const [tasksLoading, setTasksLoading] = useState(false);
   const [leaderboard, setLeaderboard] = useState<LeaderboardUserRow[]>([]);
@@ -1206,15 +1192,16 @@ export const UserMiniApp: React.FC = () => {
           photoUrl: u.photo_url || "",
           balance: u.balance,
           referralCode: u.telegram_id,
-          invitesCount: u.referrals,
-          referralEarnings: u.referral_total,
+          invitesCount: count(u.referrals),
+          referralEarnings: count(u.referral_total),
           todayEarnings: u.today_earnings || 0,
-          todayAds: u.today_ads,
-          lifetimeAds: u.lifetime_ads,
-          todayDirectLinkVisits: u.today_direct_link_visits,
-          lifetimeDirectLinkVisits: u.lifetime_direct_link_visits,
-          taskRewardsTotal: u.task_rewards_total,
+          todayAds: count(u.today_ads),
+          lifetimeAds: count(u.lifetime_ads),
+          todayDirectLinkVisits: count(u.today_direct_link_visits),
+          lifetimeDirectLinkVisits: count(u.lifetime_direct_link_visits),
+          taskRewardsTotal: count(u.task_rewards_total),
           miningEndTime: end,
+          pausedSeconds: u.paused_seconds,
           miningReadyToClaim: !!end && end <= Date.now(),
           totalMiningSessionsClaimed: u.sessions,
           savedBep20Address: u.bep20_address || "",
@@ -1257,11 +1244,21 @@ export const UserMiniApp: React.FC = () => {
     if (!busy.current) await call("state");
   }, [call]);
   useEffect(() => {
-    const tg = (window as any).Telegram?.WebApp;
-    tg?.ready?.();
-    tg?.expand?.();
-    void call("open");
-    void refreshLiveTasks();
+    let stop = false;
+    const boot = async () => {
+      for (let i = 0; i < 50 && !stop && !(window as any).Telegram?.WebApp; i++)
+        await new Promise((r) => setTimeout(r, 100));
+      if (stop) return;
+      const tg = (window as any).Telegram?.WebApp;
+      tg?.ready?.();
+      tg?.expand?.();
+      void call("open");
+      void refreshLiveTasks();
+    };
+    void boot();
+    return () => {
+      stop = true;
+    };
   }, [call, refreshLiveTasks]);
   useEffect(() => {
     if (!ready || problem) return;
@@ -1320,16 +1317,6 @@ export const UserMiniApp: React.FC = () => {
     busy.current = true;
     try {
       if (prepare && !(await call("ticket", key))) return false;
-      if (op === "mining") {
-        const r = await showRewardAd(
-          state.referralCode,
-          "mining_claim",
-        );
-        if (!r.shown) {
-          showToast("Ad unavailable. Your PEPE is still ready. Please retry.");
-          return false;
-        }
-      }
       const d = await call(op, key);
       if (!d) return false;
       if (d.change > 0) {
@@ -1344,27 +1331,85 @@ export const UserMiniApp: React.FC = () => {
       busy.current = false;
     }
   };
-  const launch = async (mode: AdModalMode) => {
-    if (await perform("ticket", mode === "watch_ad_1" ? "ad" : "direct_link"))
-      setAdModalState({ open: true, mode });
+  const runAd = async (key: string) => {
+    if (busy.current) {
+      showToast("Please wait for the current action.");
+      return;
+    }
+    busy.current = true;
+    try {
+      const ticket = await api({ op: "ad_issue", key });
+      if (ticket.allJoined === false) {
+        setRequiredChannels(ticket.channels);
+        setReady(false);
+        return;
+      }
+      if (!ticket.id) {
+        showToast(
+          ticket.status === "busy"
+            ? "Please wait a few seconds."
+            : "Action unavailable. Check progress or daily limits.",
+        );
+        return;
+      }
+      const ad = await Promise.race([
+        showRewardAd(
+          ticket.id,
+          key,
+          key === "direct_link" ? "pop" : "interstitial",
+        ),
+        new Promise<{ shown: boolean }>((r) =>
+          setTimeout(() => r({ shown: false }), 120000),
+        ),
+      ]);
+      for (let i = 0; i < (ad.shown ? 9 : 2); i++) {
+        if (i) await new Promise((r) => setTimeout(r, i < 3 ? 900 : 2000));
+        const result = await api({ op: "ad_status", key: ticket.id });
+        if (result.allJoined === false) {
+          setRequiredChannels(result.channels);
+          setReady(false);
+          return;
+        }
+        if (result.status === "confirmed") {
+          await call("state");
+          if (result.amount > 0) triggerRewardChoreography(result.amount);
+          showToast(
+            key === "start"
+              ? "Mining started"
+              : "+" + formatPoints(result.amount) + " PEPE credited",
+          );
+          return;
+        }
+        if (result.status !== "pending") {
+          showToast("Ad not verified. No credit.");
+          return;
+        }
+        if (i === 1 && ad.shown) showToast("Waiting for ad verification…");
+      }
+      showToast(
+        ad.shown
+          ? "Still pending. Your balance will refresh after confirmation."
+          : "Ad unavailable. No confirmed reward.",
+      );
+    } catch (e: any) {
+      if (e.code === 403 || e.code === 401) setProblem(e.message);
+      else showToast(e.message || "Could not verify ad.");
+    } finally {
+      busy.current = false;
+    }
   };
-  const handleSuccessAd1 = () => void perform("ad");
-  const handleSuccessAd2 = () => void perform("direct_link");
-  const claimMiningSession = () => void perform("mining", "mining", true);
-  const startNextMiningSession = () => void perform("start");
+  const claimMiningSession = () => void runAd("mining");
+  const startNextMiningSession = () => void runAd("start");
   const saveBep20Address = (address: string) =>
     void perform("wallet", address.trim());
   const submitBep20Withdrawal = (amount: number) =>
     perform("withdraw", String(amount));
   const visitExternalTask = async (t: SupabaseTaskItem) => {
-    if (t.url) openExternalUrl(t.url);
-    else if (
-      t.task_type === "sponsored_ad" &&
-      !(await showRewardAd(state.referralCode, "sponsored")).shown
-    ) {
-      showToast("Ad unavailable");
+    if (t.task_type === "sponsored_ad") {
+      await runAd("task_" + t.id);
       return;
     }
+    if (t.url) openExternalUrl(t.url);
     setState((p) => ({ ...p, visitedTaskIds: [...p.visitedTaskIds, t.id] }));
   };
   const claimLiveTaskReward = (t: SupabaseTaskItem) =>
@@ -1384,8 +1429,8 @@ export const UserMiniApp: React.FC = () => {
     rewardBurst,
     toastMessage,
     showToast,
-    openAd1Modal: () => void launch("watch_ad_1"),
-    openAd2Modal: () => void launch("watch_ad_2"),
+    openAd1Modal: () => void runAd("ad"),
+    openAd2Modal: () => void runAd("direct_link"),
     claimMiningSession,
     startNextMiningSession,
     liveTasks,
@@ -1617,19 +1662,6 @@ export const UserMiniApp: React.FC = () => {
               </div>
             </nav>
           </div>
-
-          <AdSimulationModal
-            isOpen={adModalState.open}
-            mode={adModalState.mode}
-            adRewardAmount={settings.ad_reward_amount}
-            directLinkUrl={settings.direct_link_url}
-            directLinkReward={settings.direct_link_reward}
-            onClose={() =>
-              setAdModalState((prev) => ({ ...prev, open: false }))
-            }
-            onSuccessAd1={handleSuccessAd1}
-            onSuccessAd2={handleSuccessAd2}
-          />
         </div>
       )}
     </AppContext.Provider>

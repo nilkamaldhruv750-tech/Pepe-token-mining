@@ -7,8 +7,19 @@
       content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"
     />
     <title>Pepe-token-mining</title>
-    <script src="https://telegram.org/js/telegram-web-app.js"></script>
-    <script src="//libtl.com/sdk.js" data-zone="12468224" data-sdk="show_12468224"></script>
+    <script>
+      if (!location.pathname.startsWith('/admin')) {
+        const telegram = document.createElement('script');
+        telegram.src = 'https://telegram.org/js/telegram-web-app.js';
+        telegram.async = false;
+        document.head.appendChild(telegram);
+        const ads = document.createElement('script');
+        ads.src = 'https://libtl.com/sdk.js';
+        ads.dataset.zone = '12468224';
+        ads.dataset.sdk = 'show_12468224';
+        document.head.appendChild(ads);
+      }
+    </script>
   </head>
   <body class="bg-[#120D07]">
     <div id="root"></div>

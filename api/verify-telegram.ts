@@ -2,7 +2,9 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 const bot = (process.env.TELEGRAM_BOT_TOKEN || "").trim();
 const secret = (process.env.SUPABASE_SERVICE_ROLE_KEY || "").trim();
 const url =
-  process.env.SUPABASE_URL?.trim().replace(/\/+$/, "").replace(/\/rest\/v1$/, "") || "https://wgbokfqhjnrpsmvgesxa.supabase.co";
+  process.env.SUPABASE_URL?.trim()
+    .replace(/\/+$/, "")
+    .replace(/\/rest\/v1$/, "") || "https://wgbokfqhjnrpsmvgesxa.supabase.co";
 const domain =
   process.env.VERCEL_PROJECT_PRODUCTION_URL || "pepe-token-mining.vercel.app";
 const endpoint = "https://" + domain + "/api/verify-telegram";
@@ -37,6 +39,7 @@ export function identity(raw: string) {
       [user.first_name, user.last_name].filter(Boolean).join(" ") ||
       user.username ||
       "Miner",
+    handle: user.username || null,
     photo: user.photo_url || null,
     ref: data.get("start_param")?.match(/^ref_(\d+)$/)?.[1],
   };
@@ -63,52 +66,80 @@ async function db(
   let r: Response;
   try {
     r = await fetch(url + path, {
-      method, headers, redirect:"error",
+      method,
+      headers,
+      redirect: "error",
       body: body ? JSON.stringify(body) : undefined,
       signal: AbortSignal.timeout(9000),
     });
   } catch {
-    throw new ServiceError("DB-NET / "+step+": Check project URL and availability.");
+    throw new ServiceError(
+      "DB-NET / " + step + ": Check project URL and availability.",
+    );
   }
   if (!r.ok) {
-    const data=await r.json().catch(()=>null);
-    const code=typeof data?.code==="string" && /^(PGRST[0-9]{3}|[A-Z0-9]{5})$/.test(data.code)?data.code:"HTTP";
-    let hint="Check the database request.";
-    if (r.status===401) hint=access?"Sign in again.":"Check the server key and project URL.";
-    else if(code==="42501"||r.status===403) hint="Check database role and grants.";
-    else if(["42703","42P01","PGRST202","PGRST204","PGRST205","42883"].includes(code))hint="Check the updated SQL schema and API cache.";
-    else if(code==="P0002")hint="Required record missing. Check settings and account.";
-    else if(code==="P0001")hint="Action unavailable. Refresh before retrying.";
-    throw new ServiceError("DB-"+r.status+" / "+step+" / "+code+". "+hint);
+    const data = await r.json().catch(() => null);
+    const code =
+      typeof data?.code === "string" &&
+      /^(PGRST[0-9]{3}|[A-Z0-9]{5})$/.test(data.code)
+        ? data.code
+        : "HTTP";
+    let hint = "Check the database request.";
+    if (r.status === 401)
+      hint = access
+        ? "Sign in again."
+        : "Check the server key and project URL.";
+    else if (code === "42501" || r.status === 403)
+      hint = "Check database role and grants.";
+    else if (
+      ["42703", "42P01", "PGRST202", "PGRST204", "PGRST205", "42883"].includes(
+        code,
+      )
+    )
+      hint = "Check the updated SQL schema and API cache.";
+    else if (code === "P0002")
+      hint = "Required record missing. Check settings and account.";
+    else if (code === "P0001")
+      hint = "Action unavailable. Refresh before retrying.";
+    throw new ServiceError(
+      "DB-" + r.status + " / " + step + " / " + code + ". " + hint,
+    );
   }
-  if(r.status===204)return null;
-  return r.json().catch(()=>{throw new ServiceError("DB-RESPONSE / "+step)});
+  if (r.status === 204) return null;
+  return r.json().catch(() => {
+    throw new ServiceError("DB-RESPONSE / " + step);
+  });
 }
 const read = (q: string) => db("/rest/v1/" + q);
 async function tg(method: string, params: object) {
   try {
-  const r = await fetch("https://api.telegram.org/bot" + bot + "/" + method, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(params),
-    signal: AbortSignal.timeout(7000),
-  });
-  const result=await r.json();
-  if (!result.ok) console.warn("[PEPE] Telegram", method, result.error_code || r.status);
+    const r = await fetch("https://api.telegram.org/bot" + bot + "/" + method, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(params),
+      signal: AbortSignal.timeout(7000),
+    });
+    const result = await r.json();
+    if (!result.ok)
+      console.warn("[PEPE] Telegram", method, result.error_code || r.status);
 
-  if(method==="getChatMember"&&!result.ok)
-    throw new ServiceError("TG-MEMBER / "+r.status+": Check bot access and channel ID.");
-  return result;
-  } catch(e) {
-    if(e instanceof ServiceError)throw e;
+    return result;
+  } catch (e) {
+    if (e instanceof ServiceError) throw e;
     throw new ServiceError("TG-NET: Telegram request failed.");
   }
 }
-async function send(chat_id: string, text: string, photo?: string, launchUrl = link) {
+async function send(
+  chat_id: string,
+  text: string,
+  photo?: string,
+  launchUrl = link,
+  label = "🐸 Open PEPE Mining",
+) {
   const base = {
     chat_id,
     reply_markup: {
-      inline_keyboard: [[{ text: "🐸 Open PEPE Mining", url: launchUrl }]],
+      inline_keyboard: [[{ text: label, url: launchUrl }]],
     },
   };
   try {
@@ -122,41 +153,138 @@ async function send(chat_id: string, text: string, photo?: string, launchUrl = l
     return "failed";
   }
 }
+function channelId(input: string) {
+  const v = String(input || "").trim();
+  if (/^-100[0-9]+$/.test(v)) return v;
+  const match = v.match(
+    /^(?:https?:\/\/(?:www\.)?t\.me\/|t\.me\/|@)?([a-zA-Z][a-zA-Z0-9_]{3,31})\/?(?:\?.*)?$/i,
+  );
+  return match && match[1].toLowerCase() !== "joinchat" ? "@" + match[1] : "";
+}
+async function channelTest(value: string, url: string) {
+  const chat_id = channelId(value);
+  if (!chat_id)
+    throw new ServiceError(
+      "Use @username for a public channel or -100… ID for a private channel. Put the invite link in URL.",
+    );
+  if (
+    !/^https:\/\/t\.me\/(?:[\w]+|\+[\w-]+|joinchat\/[\w-]+)\/?$/i.test(
+      url.trim(),
+    )
+  )
+    throw new ServiceError("Use a valid https://t.me/ channel or invite URL.");
+  const chat = await tg("getChat", { chat_id });
+  if (
+    !chat.ok ||
+    !["channel", "supergroup", "group"].includes(chat.result?.type)
+  )
+    throw new ServiceError(
+      "Channel not found. Check the ID and add this bot as a channel administrator.",
+    );
+  const target = channelId(url);
+  if (
+    target &&
+    target.toLowerCase() !==
+      "@" + String(chat.result.username || "").toLowerCase()
+  )
+    throw new ServiceError(
+      "The public link and channel ID point to different channels.",
+    );
+  const me = await tg("getMe", {});
+  if (!me.ok) throw new ServiceError("Check bot token");
+  const role = await tg("getChatMember", {
+    chat_id: chat.result.id,
+    user_id: me.result.id,
+  });
+  if (!role.ok || !["administrator", "creator"].includes(role.result?.status))
+    throw new ServiceError(
+      "Make @" +
+        me.result.username +
+        " an administrator of " +
+        chat.result.title,
+    );
+  return {
+    chatId: String(chat.result.id),
+    message: "Verified • " + chat.result.title,
+  };
+}
 async function joined(id: string, chat: string) {
-  const match = chat
-    .trim()
-    .match(/^(?:https?:\/\/t\.me\/|@)?([a-zA-Z0-9_]+)\/?$/);
-  const chat_id = /^-?\d+$/.test(chat) ? chat : match ? "@" + match[1] : "";
-  if (!chat_id) return false;
-  const r = await tg("getChatMember", { chat_id, user_id: id });
+  const chat_id = channelId(chat);
+  if (!chat_id) throw new ServiceError("Channel ID missing");
+  const r = await tg("getChatMember", { chat_id, user_id: Number(id) });
+  if (!r.ok) throw new ServiceError("Membership unavailable");
   return (
-    !!r.ok &&
-    (["member", "administrator", "creator"].includes(r.result.status) ||
-      (r.result.status === "restricted" && r.result.is_member === true))
+    ["member", "administrator", "creator"].includes(r.result.status) ||
+    (r.result.status === "restricted" && r.result.is_member === true)
   );
 }
+// A separate callback secret is derived on the server. Only authorized admins can copy it.
+const adSecret = createHmac("sha256", bot)
+  .update("pepe-ad-callback-v1")
+  .digest("hex");
+const callbackUrl =
+  endpoint +
+  "?secret=" +
+  adSecret +
+  "&ymid={ymid}&zone_id={zone_id}&event_type={event_type}&reward_event_type={reward_event_type}&request_var={request_var}&telegram_id={telegram_id}";
+const uidPattern =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const placement = /^(?:ad|start|mining|direct_link|task_[0-9a-f-]{36})$/;
+const adRpc = (who: string, mode: string, slot: string, eid: string | null) =>
+  db("/rest/v1/rpc/pepe_ad", { who, mode, slot, eid });
 export default async function handler(req: any, res: any) {
   res.setHeader("Cache-Control", "no-store");
   const fail = (message: string, code = 400) =>
     res.status(code).json({ ok: false, message });
-  if (req.method !== "POST") return fail("POST required", 405);
+
   if (!bot || !secret)
     return fail(
       "Set TELEGRAM_BOT_TOKEN and SUPABASE_SERVICE_ROLE_KEY in Vercel.",
       503,
     );
   try {
+    if (req.method === "GET") {
+      const q = new URL(req.url, "https://local.invalid").searchParams;
+      if (!equal(q.get("secret") || "", adSecret))
+        return fail("Forbidden", 403);
+      const eid = q.get("ymid") || "",
+        slot = q.get("request_var") || "",
+        tid = q.get("telegram_id") || "";
+      if (
+        q.get("zone_id") !== "12468224" ||
+        q.get("event_type") !== "impression" ||
+        !uidPattern.test(eid) ||
+        !placement.test(slot)
+      )
+        return res.json({ ok: true, ignored: true });
+      if (tid && tid !== "0") {
+        if (!/^\d+$/.test(tid)) return fail("Invalid ID");
+        const owner = await read("pepe_ad_events?select=owner_id&id=eq." + eid);
+        if (owner[0]?.owner_id !== tid) return fail("Identity mismatch", 403);
+      }
+      if (!["valued", "non_valued"].includes(q.get("reward_event_type") || ""))
+        return fail("Invalid event");
+      const result = await adRpc(
+        "",
+        q.get("reward_event_type") === "valued" ? "confirm" : "deny",
+        slot,
+        eid,
+      );
+      return res.json({ ok: true, status: result.status });
+    }
+    if (req.method !== "POST") return fail("POST required", 405);
     const b = req.body || {};
     const rpc = (who: string, op: string, arg: object) =>
       db("/rest/v1/rpc/pepe_action", { who, op, arg });
-    const refFlow = (who:string,step:string,payload:object) =>
-      db("/rest/v1/rpc/pepe_ref_flow",{who,step,payload});
+    const refFlow = (who: string, step: string, payload: object) =>
+      db("/rest/v1/rpc/pepe_ref_flow", { who, step, payload });
     const settings = async () => (await read("app_settings?id=eq.1"))[0];
     const welcome = async (id: string, ref?: string) => {
       const s = (await settings()) || {};
       return send(
         id,
-        s.welcome_text?.trim() || "🐸 Welcome to PEPE Mining! Tap below to open the Mini App.",
+        s.welcome_text?.trim() ||
+          "🐸 Welcome to PEPE Mining! Tap below to open the Mini App.",
         s.welcome_photo || "https://" + domain + "/welcome.png",
         ref && ref !== id ? link + "?startapp=ref_" + ref : link,
       );
@@ -170,14 +298,23 @@ export default async function handler(req: any, res: any) {
         /^\/start(?:@\w+)?(?:\s|$)/.test(m.text || "")
       ) {
         const id = String(m.chat.id);
-        if (!(await read("users?select=blocked&telegram_id=eq." + id))[0]?.blocked) {
-          const ref = m.text.trim().match(/^\/start(?:@\w+)?\s+ref_([1-9]\d{0,15})$/)?.[1];
-          if(ref && ref!==id) {
-            try { await refFlow(id,"start",{ref}); }
-            catch { console.warn("[PEPE] Referral capture failed. Check Referral.sql"); }
+        if (
+          !(await read("users?select=blocked&telegram_id=eq." + id))[0]?.blocked
+        ) {
+          const ref = m.text
+            .trim()
+            .match(/^\/start(?:@\w+)?\s+ref_([1-9]\d{0,15})$/)?.[1];
+          if (ref && ref !== id) {
+            try {
+              await refFlow(id, "start", { ref });
+            } catch {
+              console.warn(
+                "[PEPE] Referral capture failed. Check Referral.sql",
+              );
+            }
           }
           const delivered = await welcome(id, ref);
-          console.info("[PEPE] Welcome",delivered);
+          console.info("[PEPE] Welcome", delivered);
         }
       }
       return res.json({ ok: true });
@@ -191,51 +328,147 @@ export default async function handler(req: any, res: any) {
       const me = await db("/auth/v1/user", undefined, "GET", token);
       if (!me.id || !(await read("pepe_admins?uid=eq." + me.id)).length)
         return fail("Admin access required", 403);
-      if (b.admin==="checkReferral"){
-        const target=String(b.id||"").trim();
-        if(!/^[1-9]\\d{0,15}$/.test(target))return fail("Enter the friend's numeric Telegram ID.");
-        const [u,e,a]=await Promise.all([
-          read("users?select=sponsor,created_at,blocked&telegram_id=eq."+target),
-          read("pepe_ref_events?invitee=eq."+target),
-          read("activity_history?select=telegram_id,amount,created_at&category=eq.referral&id=eq.ref-"+target)
-        ]);
-        const details=[
-          u[0]?"Account created: "+u[0].created_at:"No verified account yet.",
-          e[0]?"Invite from: "+e[0].inviter:"No saved start record (older invitations have no start log).",
-          a[0]?"Credited: "+a[0].amount+" PEPE to "+a[0].telegram_id:"No referral credit found.",
-          "Delivery: "+(e[0]?.delivery==="text"?"Telegram accepted":e[0]?.delivery||"No delivery log")
-        ];
-        if(u[0]&&!u[0].sponsor&&!a[0])details.push("Account exists without a sponsor. Reopening will not award a referral.");
-        return res.json({ok:true,message:details.join("\\n")});
+      if (b.admin === "postback")
+        return res.json({ ok: true, url: callbackUrl });
+      if (b.admin === "channelTest")
+        return res.json({
+          ok: true,
+          ...(await channelTest(String(b.chat || ""), String(b.url || ""))),
+        });
+      if (b.admin === "deleteUser") {
+        if (
+          typeof b.id !== "string" ||
+          !/^\d+$/.test(b.id) ||
+          b.confirm !== b.id
+        )
+          return fail("Type the account ID to confirm");
+        const removed = await db("/rest/v1/rpc/pepe_remove_user", {
+          target: b.id,
+        });
+        return removed
+          ? res.json({
+              ok: true,
+              message: "User and associated app records deleted.",
+            })
+          : fail("User not found");
       }
-      if (["checkBot","connect","testWelcome"].includes(b.admin)) {
-        const account = await tg("getMe",{});
-        if (!account.ok) return fail("Telegram getMe failed (" + account.error_code + "). Check TELEGRAM_BOT_TOKEN in Production and redeploy.");
+      if (b.admin === "checkReferral") {
+        const target = String(b.id || "").trim();
+        if (!/^[1-9]\d{0,15}$/.test(target))
+          return fail("Enter the friend's numeric Telegram ID.");
+        const [u, e, a] = await Promise.all([
+          read(
+            "users?select=sponsor,created_at,blocked&telegram_id=eq." + target,
+          ),
+          read("pepe_ref_events?invitee=eq." + target),
+          read(
+            "activity_history?select=telegram_id,amount,created_at&category=eq.referral&id=eq.ref-" +
+              target,
+          ),
+        ]);
+        const details = [
+          u[0]
+            ? "Account created: " + u[0].created_at
+            : "No verified account yet.",
+          e[0]
+            ? "Invite from: " + e[0].inviter
+            : "No saved start record (older invitations have no start log).",
+          a[0]
+            ? "Credited: " + a[0].amount + " PEPE to " + a[0].telegram_id
+            : "No referral credit found.",
+          "Delivery: " +
+            (e[0]?.delivery === "text"
+              ? "Telegram accepted"
+              : e[0]?.delivery || "No delivery log"),
+        ];
+        if (u[0] && !u[0].sponsor && !a[0])
+          details.push(
+            "Account exists without a sponsor. Reopening will not award a referral.",
+          );
+        return res.json({ ok: true, message: details.join("\n") });
+      }
+      if (["checkBot", "connect", "testWelcome"].includes(b.admin)) {
+        const account = await tg("getMe", {});
+        if (!account.ok)
+          return fail(
+            "Telegram getMe failed (" +
+              account.error_code +
+              "). Check TELEGRAM_BOT_TOKEN in Production and redeploy.",
+          );
         if (account.result?.username?.toLowerCase() !== "pepetokenmining_bot")
-          return fail("Wrong bot token. Expected @Pepetokenmining_bot. Check Vercel Production.");
+          return fail(
+            "Wrong bot token. Expected @Pepetokenmining_bot. Check Vercel Production.",
+          );
         if (b.admin === "checkBot") {
-          const info = await tg("getWebhookInfo",{});
-          if (!info.ok) return fail("Cannot read Telegram webhook (" + info.error_code + ").");
+          const info = await tg("getWebhookInfo", {});
+          if (!info.ok)
+            return fail(
+              "Cannot read Telegram webhook (" + info.error_code + ").",
+            );
           const h = info.result;
-          const state = !h.url ? "Not connected" : h.url !== endpoint ? "Different webhook" :
-            h.allowed_updates?.length && !h.allowed_updates.includes("message") ? "Messages disabled" : "URL matches";
-          const lines = ["@Pepetokenmining_bot • Token OK", "Webhook: "+state,
-            "Expected: "+endpoint,"Pending: "+(h.pending_update_count||0)];
-          if (state !== "URL matches") lines.push("Use Connect Telegram /start only if this project should handle the bot.");
+          const state = !h.url
+            ? "Not connected"
+            : h.url !== endpoint
+              ? "Different webhook"
+              : h.allowed_updates?.length &&
+                  !h.allowed_updates.includes("message")
+                ? "Messages disabled"
+                : "URL matches";
+          const lines = [
+            "@Pepetokenmining_bot • Token OK",
+            "Webhook: " + state,
+            "Expected: " + endpoint,
+            "Pending: " + (h.pending_update_count || 0),
+          ];
+          if (state !== "URL matches")
+            lines.push(
+              "Use Connect Telegram /start only if this project should handle the bot.",
+            );
           if (h.last_error_date) {
-            const reason=String(h.last_error_message||"");
-            const code=reason.match(/\b[45]\d{2}\b/)?.[0];
-            const hint=code==="403"?"Check webhook secret or deployment protection.":code==="401"?"Check Vercel deployment protection.":code==="404"?"Check the API file and deployment.":code==="409"?"Check Vercel logs for a database error.":/timeout|timed out/i.test(reason)?"Connection timeout.":"Check Vercel function logs.";
-            lines.push("Last error (may be old): "+new Date(h.last_error_date*1000).toISOString()+" "+(code||"")+" "+hint);
+            const reason = String(h.last_error_message || "");
+            const code = reason.match(/\b[45]\d{2}\b/)?.[0];
+            const hint =
+              code === "403"
+                ? "Check webhook secret or deployment protection."
+                : code === "401"
+                  ? "Check Vercel deployment protection."
+                  : code === "404"
+                    ? "Check the API file and deployment."
+                    : code === "409"
+                      ? "Check Vercel logs for a database error."
+                      : /timeout|timed out/i.test(reason)
+                        ? "Connection timeout."
+                        : "Check Vercel function logs.";
+            lines.push(
+              "Last error (may be old): " +
+                new Date(h.last_error_date * 1000).toISOString() +
+                " " +
+                (code || "") +
+                " " +
+                hint,
+            );
           }
-          return res.json({ok:true,message:lines.join("\n")});
+          return res.json({ ok: true, message: lines.join("\n") });
         }
         if (b.admin === "testWelcome") {
-          const id=String(b.id||"").trim();
-          if (!/^[1-9]\d{0,15}$/.test(id))return fail("Enter your numeric Telegram user ID.");
-          if ((await read("users?select=blocked&telegram_id=eq."+id))[0]?.blocked)return fail("This account is blocked in Users.");
-          const result=await welcome(id);
-          return res.json({ok:true,message: result==="photo"?"Test welcome sent with photo.":result==="text"?"Text and button sent. Check the photo URL.":"Send failed. Check the user ID, unblock the bot and send /start. See Telegram error code in Vercel logs."});
+          const id = String(b.id || "").trim();
+          if (!/^[1-9]\d{0,15}$/.test(id))
+            return fail("Enter your numeric Telegram user ID.");
+          if (
+            (await read("users?select=blocked&telegram_id=eq." + id))[0]
+              ?.blocked
+          )
+            return fail("This account is blocked in Users.");
+          const result = await welcome(id);
+          return res.json({
+            ok: true,
+            message:
+              result === "photo"
+                ? "Test welcome sent with photo."
+                : result === "text"
+                  ? "Text and button sent. Check the photo URL."
+                  : "Send failed. Check the user ID, unblock the bot and send /start. See Telegram error code in Vercel logs.",
+          });
         }
 
         const r = await tg("setWebhook", {
@@ -248,7 +481,11 @@ export default async function handler(req: any, res: any) {
               ok: true,
               message: "Bot connected. Send /start in Telegram.",
             })
-          : fail("Webhook rejected by Telegram ("+r.error_code+"). Check Production domain.");
+          : fail(
+              "Webhook rejected by Telegram (" +
+                r.error_code +
+                "). Check Production domain.",
+            );
       }
       if (b.admin === "settle") {
         const a = await rpc("", "settle", {
@@ -290,6 +527,11 @@ export default async function handler(req: any, res: any) {
         b.text.trim() &&
         b.text.length <= 1000
       ) {
+        const label = String(b.label || "🐸 Open PEPE Mining").trim();
+        if (!label || label.length > 64)
+          return fail("Enter 1–64 characters for the button");
+        if (b.photo && !/^https:\/\//i.test(b.photo))
+          return fail("Photo must use HTTPS");
         const ids = Array.isArray(b.ids)
           ? b.ids.filter((id: any) => /^\d+$/.test(id)).slice(0, 10)
           : [];
@@ -300,7 +542,9 @@ export default async function handler(req: any, res: any) {
             ")",
         );
         const results = await Promise.all(
-          users.map((u: any) => send(u.telegram_id, b.text, b.photo)),
+          users.map((u: any) =>
+            send(u.telegram_id, b.text, b.photo, link, label),
+          ),
         );
         return res.json({
           ok: true,
@@ -322,11 +566,9 @@ export default async function handler(req: any, res: any) {
         "top",
         "wallet",
         "withdraw",
-        "mining",
-        "ad",
-        "direct_link",
+        "ad_issue",
+        "ad_status",
         "task",
-        "start",
         "ticket",
       ].includes(op)
     )
@@ -334,6 +576,8 @@ export default async function handler(req: any, res: any) {
     const current = (
       await read("users?select=blocked,verified_until&telegram_id=eq." + id)
     )[0];
+    if (!current && op !== "open")
+      return fail("Account removed. Reopen the Mini App.", 403);
     if (current?.blocked)
       return fail("Your account is blocked. Contact the admin.", 403);
     if (
@@ -343,20 +587,46 @@ export default async function handler(req: any, res: any) {
     ) {
       const channels = await read("required_channels?is_active=eq.true");
       const results = await Promise.all(
-        channels.map(async (c: any) => ({
-          id: c.id,
-          joined: await joined(id, c.chat_id || c.url),
-        })),
+        channels.map(async (c: any) => {
+          try {
+            return { id: c.id, joined: await joined(id, c.chat_id || c.url) };
+          } catch {
+            return { id: c.id, joined: false, unavailable: true };
+          }
+        }),
       );
       if (results.some((c) => !c.joined))
-        return res.json({ ok: true, allJoined: false, channels, results });
-      const a = await refFlow(id,"open",user);
+        return res.json({
+          ok: true,
+          allJoined: false,
+          channels: channels.map((c: any, i: number) => ({
+            ...c,
+            ...results[i],
+          })),
+          results,
+        });
+      const a = await refFlow(id, "open", user);
       if (a.notice) {
-        const status=await send(a.notice.id,a.notice.text);
-        console.info("[PEPE] Referral",status);
-        try {await refFlow(id,"delivery",{status});}
-        catch {console.warn("[PEPE] Referral status unavailable");}
+        const status = await send(a.notice.id, a.notice.text);
+        console.info("[PEPE] Referral", status);
+        try {
+          await refFlow(id, "delivery", { status });
+        } catch {
+          console.warn("[PEPE] Referral status unavailable");
+        }
       }
+    }
+    if (op === "ad_issue" || op === "ad_status") {
+      const issue = op === "ad_issue";
+      if (issue ? !placement.test(key) : !uidPattern.test(key))
+        return fail("Invalid request");
+      const result = await adRpc(
+        id,
+        issue ? "issue" : "status",
+        issue ? key : "",
+        issue ? null : key,
+      );
+      return res.json({ ok: true, ...result });
     }
     if (op === "top") {
       const rows = await read(
@@ -381,6 +651,7 @@ export default async function handler(req: any, res: any) {
       const t = (await read("tasks?id=eq." + key + "&is_active=eq.true"))[0];
       if (
         !t ||
+        t.task_type === "sponsored_ad" ||
         (t.task_type === "telegram_join" && !(await joined(id, t.url || "")))
       )
         return fail("Join the channel first.");
@@ -411,8 +682,11 @@ export default async function handler(req: any, res: any) {
       ...extra,
     });
   } catch (error) {
-    const message=error instanceof ServiceError?error.message:"APP-RESPONSE: Unexpected response. Reopen Telegram.";
-    console.error("[PEPE]",message);
-    return fail(message,409);
+    const message =
+      error instanceof ServiceError
+        ? error.message
+        : "APP-RESPONSE: Unexpected response. Reopen Telegram.";
+    console.error("[PEPE]", message);
+    return fail(message, 409);
   }
 }

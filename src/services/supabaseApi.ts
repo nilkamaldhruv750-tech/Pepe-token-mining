@@ -263,7 +263,7 @@ export async function adminFetchAllUsers(
   for (;;) {
     const r = await fetch(
       url +
-        "/rest/v1/users?select=telegram_id,username,balance,photo_url,blocked,total_earned,lifetime_ads,lifetime_direct_link_visits&order=telegram_id.asc&limit=500&offset=" +
+        "/rest/v1/users?select=telegram_id,username,tg_handle,balance,photo_url,blocked,total_earned,lifetime_ads,lifetime_direct_link_visits&order=telegram_id.asc&limit=500&offset=" +
         users.length,
       { headers: baseHeaders(token) },
     );
